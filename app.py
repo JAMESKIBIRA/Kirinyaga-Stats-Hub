@@ -154,7 +154,7 @@ try:
 except Exception:
     ADMIN_PASSWORD = None
 
-PAGES = ["🏠 Home", "📅 Timetable", "👥 Class Register", "📌 Notice Board", "📚 Resource Vault", "💬 Class Forum", "📖 Study Groups", "⚡ Live Chat"]
+PAGES = ["🏠 Home", "📅 Timetable", "👥 Class Register", "📌 Notice Board", "📚 Resource Vault", "💬 Class Forum", "📖 Study Groups", "⚡ Live Chat", "📊 Admin Analytics"]
 
 with st.sidebar:
     st.markdown("<h1 style='text-align: center;'>✨ Stats Hub ✨</h1>", unsafe_allow_html=True)
@@ -591,3 +591,48 @@ elif page == "📖 Study Groups":
                 if st.button("🗑️ Delete Group", key=f"del_group_{g['id']}"):
                     ex("DELETE FROM study_groups WHERE id=?", (g['id'],))
                     st.rerun()
+
+# ------------------------------------------------------- ADMIN ANALYTICS
+elif page == "📊 Admin Analytics":
+    if not is_admin:
+        st.error("⛔ Access Denied. You must be an Admin to view this page.")
+        st.stop()
+
+    st.title("📊 Admin Analytics Dashboard")
+    st.write("Welcome, Admin. Here is the current health of the Kirinyaga Stats Hub.")
+
+    # Fetch stats from database
+    total_students = q("SELECT COUNT(*) as c FROM students")[0]['c']
+    total_questions = q("SELECT COUNT(*) as c FROM questions")[0]['c']
+    total_replies = q("SELECT COUNT(*) as c FROM replies")[0]['c']
+    total_resources = q("SELECT COUNT(*) as c FROM resources")[0]['c']
+    total_groups = q("SELECT COUNT(*) as c FROM study_groups")[0]['c']
+    total_messages = q("SELECT COUNT(*) as c FROM chat")[0]['c']
+
+    # Display stats in columns
+    col1, col2, col3 = st.columns(3)
+    col1.metric("Total Registered Students", total_students)
+    col2.metric("Total Forum Questions", total_questions)
+    col3.metric("Total Forum Replies", total_replies)
+
+    col4, col5, col6 = st.columns(3)
+    col4.metric("Total Resources Uploaded", total_resources)
+    col5.metric("Active Study Groups", total_groups)
+    col6.metric("Total Chat Messages", total_messages)
+
+    st.divider()
+    
+    st.subheader("Recent Activity")
+    st.write("**Latest Question:**")
+    latest_q = q("SELECT name, question FROM questions ORDER BY id DESC LIMIT 1")
+    if latest_q:
+        st.info(f"{latest_q[0]['name']} asked: {latest_q[0]['question']}")
+    else:
+        st.write("No questions yet.")
+
+    st.write("**Latest Resource:**")
+    latest_res = q("SELECT title, uploader FROM resources ORDER BY id DESC LIMIT 1")
+    if latest_res:
+        st.info(f"{latest_res[0]['uploader']} uploaded: {latest_res[0]['title']}")
+    else:
+        st.write("No resources yet.")
