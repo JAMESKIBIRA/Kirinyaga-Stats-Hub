@@ -50,6 +50,21 @@ st.markdown("""
         background: #4A90E2; color: white; border-radius: 8px;
         padding: 1px 8px; font-size: 12px; margin-left: 8px; font-weight: 600;
     }
+    .home-card-1 {
+    background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%);
+    border-left: 5px solid #0284c7; padding: 20px; border-radius: 16px;
+    margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+}
+.home-card-2 {
+    background: linear-gradient(135deg, #dcfce7 0%, #bbf7d0 100%);
+    border-left: 5px solid #16a34a; padding: 20px; border-radius: 16px;
+    margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+}
+.home-card-3 {
+    background: linear-gradient(135deg, #fce7f3 0%, #fbcfe8 100%);
+    border-left: 5px solid #db2777; padding: 20px; border-radius: 16px;
+    margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+}
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
 </style>
@@ -245,19 +260,34 @@ if page == "🏠 Home":
     else:
         st.info("👋 Welcome! Check the timetable or ask a question in the forum.")
 
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        st.markdown("### 📅 Timetable")
-        st.write("Daily classes, venues and times, with today highlighted.")
-        st.button("Open timetable", use_container_width=True, key="h1", on_click=go, args=("📅 Timetable",))
-    with c2:
-        st.markdown("### 📚 Resource Vault")
-        st.write("Download past papers, notes and modules shared by the class.")
-        st.button("Open vault", use_container_width=True, key="h2", on_click=go, args=("📚 Resource Vault",))
-    with c3:
-        st.markdown("### 💬 Class Forum")
-        st.write("Ask questions and help classmates with answers.")
-        st.button("Open forum", use_container_width=True, key="h3", on_click=go, args=("💬 Class Forum",))
+  c1, c2, c3 = st.columns(3)
+
+with c1:
+    st.markdown("""
+    <div class='home-card-1'>
+        <h3>📅 Timetable</h3>
+        <p>Daily classes, venues and times, with today highlighted.</p>
+    </div>
+    """, unsafe_allow_html=True)
+    st.button("Open timetable", use_container_width=True, key="h1", on_click=go, args=("📅 Timetable",))
+    
+with c2:
+    st.markdown("""
+    <div class='home-card-2'>
+        <h3>📚 Resource Vault</h3>
+        <p>Download past papers, notes and modules shared by the class.</p>
+    </div>
+    """, unsafe_allow_html=True)
+    st.button("Open vault", use_container_width=True, key="h2", on_click=go, args=("📚 Resource Vault",))
+    
+with c3:
+    st.markdown("""
+    <div class='home-card-3'>
+        <h3>💬 Class Forum</h3>
+        <p>Ask questions and help classmates with answers.</p>
+    </div>
+    """, unsafe_allow_html=True)
+    st.button("Open forum", use_container_width=True, key="h3", on_click=go, args=("💬 Class Forum",))
 
     st.divider()
     st.subheader("🔗 Share the app")
