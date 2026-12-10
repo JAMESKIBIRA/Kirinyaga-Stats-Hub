@@ -30,26 +30,37 @@ if dark_mode:
     <style>
         .stApp { background-color: #0E1117; color: #FAFAFA; }
         
-        /* Fix text inputs and text areas in dark mode */
-        .stTextInput>div>div>input, .stTextArea>div>div>textarea {
+        /* Force input boxes to be dark with white text */
+        div[data-baseweb="input"] > div, div[data-baseweb="base-input"] > input, textarea {
             background-color: #262730 !important;
             color: #FAFAFA !important;
             border: 1px solid #4A90E2 !important;
         }
-        .stTextInput>div>div>input::placeholder, .stTextArea>div>div>textarea::placeholder {
+        input::placeholder, textarea::placeholder {
             color: #a0aec0 !important;
         }
 
-        /* Make button text visible in dark mode */
+        /* Force buttons to have white text and visible background */
         .stButton>button, .stDownloadButton>button { 
-            background-color: #262730; color: #FAFAFA !important; 
-            border: 1px solid #4A90E2; border-radius: 12px; font-weight: 600; 
+            background-color: #262730 !important; 
+            color: #FAFAFA !important; 
+            border: 1px solid #4A90E2 !important; 
+            border-radius: 12px; font-weight: 600; 
         }
         
         [data-testid="stSidebar"] .stButton>button { 
             width: 100%; border-radius: 8px; text-align: left; 
-            padding: 10px 15px; margin-bottom: 5px; background-color: #262730; color: #FAFAFA !important; 
+            padding: 10px 15px; margin-bottom: 5px; 
+            background-color: #262730 !important; 
+            color: #FAFAFA !important; 
         }
+        
+        /* Form submit buttons */
+        button[kind="primaryFormSubmit"], button[kind="secondaryFormSubmit"] {
+            background-color: #4A90E2 !important;
+            color: white !important;
+        }
+
         .forum-card { background: #262730; color: white; padding: 18px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); margin-bottom: 10px; border-left: 5px solid #4A90E2; word-wrap: break-word; }
         .reply-text { background: #1E1E1E; color: #FAFAFA; padding: 10px 15px; border-radius: 10px; margin-top: 8px; font-size: 14px; word-wrap: break-word; }
         .meta { color: #a0aec0; font-size: 12px; }
@@ -551,7 +562,6 @@ elif page == "💬 Class Forum":
                             ex("INSERT INTO replies (question_id, reply_name, reply, reg_number) VALUES (?,?,?,?)",
                                (ques["id"], me["name"], r_text.strip()[:2000], me["reg"]))
                             
-                            # Create a notification for the question owner
                             q_owner = q("SELECT reg_number FROM questions WHERE id=?", (ques["id"],))
                             if q_owner and q_owner[0]['reg_number'] != me['reg']:
                                 notif_msg = f"{me['name']} replied to your question: '{ques['question'][:30]}...'"
@@ -705,7 +715,7 @@ elif page == "⚡ Live Chat":
                     st.warning("Type a message first.")
     else:
         st.info("Sign in from the sidebar to join the chat.")
-
+      
 # ------------------------------------------------------- STUDENT DASHBOARD
 elif page == "🎓 My Dashboard":
     if not me:
@@ -756,7 +766,7 @@ elif page == "🎓 My Dashboard":
                 st.write(f"📍 {g_item['meeting_spot']}")
                 st.caption(f"Created on {str(g_item['date'])[:10]}")
 
-# ------------------------------------------------------- ADMIN ANALYTICS
+ # ------------------------------------------------------- ADMIN ANALYTICS
 elif page == "📊 Admin Analytics":
     if not is_admin:
         st.error("⛔ Access Denied. You must be an Admin to view this page.")
@@ -798,3 +808,4 @@ elif page == "📊 Admin Analytics":
         st.info(f"{latest_res[0]['uploader']} uploaded: {latest_res[0]['title']}")
     else:
         st.write("No resources yet.")
+      
