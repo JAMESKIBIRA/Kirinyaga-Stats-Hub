@@ -17,59 +17,60 @@ st.set_page_config(page_title="Kirinyaga Stats Hub", page_icon="✨",
 EAT = timezone(timedelta(hours=3))  # Kenya time, no daylight saving
 MAX_UPLOAD_MB = 15
 
-st.markdown("""
-<style>
-    .stApp { background-color: #f8f9fa; }
-    .stButton>button, .stDownloadButton>button {
-        border-radius: 12px; font-weight: 600; border: 1px solid #e0e0e0;
-    }
-    [data-testid="stSidebar"] .stButton>button {
-        width: 100%; border-radius: 8px; text-align: left;
-        padding: 10px 15px; margin-bottom: 5px; background-color: white;
-    }
-    .forum-card {
-        background: white; padding: 18px; border-radius: 16px;
-        box-shadow: 0 4px 6px rgba(0,0,0,0.05); margin-bottom: 10px;
-        border-left: 5px solid #4A90E2; word-wrap: break-word;
-    }
-    .reply-text {
-        background: #f1f3f5; padding: 10px 15px; border-radius: 10px;
-        margin-top: 8px; font-size: 14px; word-wrap: break-word;
-    }
-    .meta { color: #868e96; font-size: 12px; }
-    .tt-card {
-        background: white; border-radius: 14px; padding: 14px 16px;
-        margin-bottom: 12px; border-left: 5px solid #cbd5e1;
-    }
-    .tt-today { border-left-color: #4A90E2; background: #eef5ff; }
-    .tt-day { font-weight: 700; font-size: 17px; margin-bottom: 4px; }
-    .tt-slot { padding: 8px 0; border-top: 1px solid #eef0f2; font-size: 15px; }
-    .tt-time { color: #2f6fba; font-weight: 600; font-size: 13px; }
-    .tt-off { color: #868e96; padding-top: 4px; }
-    .tt-badge {
-        background: #4A90E2; color: white; border-radius: 8px;
-        padding: 1px 8px; font-size: 12px; margin-left: 8px; font-weight: 600;
-    }
-    .home-card-1 {
-        background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%);
-        border-left: 5px solid #0284c7; padding: 20px; border-radius: 16px;
-        margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);
-    }
-    .home-card-2 {
-        background: linear-gradient(135deg, #dcfce7 0%, #bbf7d0 100%);
-        border-left: 5px solid #16a34a; padding: 20px; border-radius: 16px;
-        margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);
-    }
-    .home-card-3 {
-        background: linear-gradient(135deg, #fce7f3 0%, #fbcfe8 100%);
-        border-left: 5px solid #db2777; padding: 20px; border-radius: 16px;
-        margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);
-    }
-    #MainMenu {visibility: hidden;}
-    footer {visibility: hidden;}
-</style>
-""", unsafe_allow_html=True)
+# --- Theme State ---
+if "dark_mode" not in st.session_state:
+    st.session_state.dark_mode = False
 
+dark_mode = st.sidebar.toggle("🌙 Dark Mode", value=st.session_state.dark_mode, key="dark_mode_toggle")
+st.session_state.dark_mode = dark_mode
+
+# --- Inject CSS based on Theme ---
+if dark_mode:
+    st.markdown("""
+    <style>
+        .stApp { background-color: #0E1117; color: #FAFAFA; }
+        .stButton>button, .stDownloadButton>button { background-color: #262730; color: white; border: 1px solid #4A90E2; border-radius: 12px; font-weight: 600; }
+        [data-testid="stSidebar"] .stButton>button { width: 100%; border-radius: 8px; text-align: left; padding: 10px 15px; margin-bottom: 5px; background-color: #262730; color: white; }
+        .forum-card { background: #262730; color: white; padding: 18px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); margin-bottom: 10px; border-left: 5px solid #4A90E2; word-wrap: break-word; }
+        .reply-text { background: #1E1E1E; color: #FAFAFA; padding: 10px 15px; border-radius: 10px; margin-top: 8px; font-size: 14px; word-wrap: break-word; }
+        .meta { color: #a0aec0; font-size: 12px; }
+        .tt-card { background: #262730; color: white; border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; border-left: 5px solid #cbd5e1; }
+        .tt-today { border-left-color: #4A90E2; background: #1e3a8a; }
+        .tt-day { font-weight: 700; font-size: 17px; margin-bottom: 4px; }
+        .tt-slot { padding: 8px 0; border-top: 1px solid #4A5568; font-size: 15px; }
+        .tt-time { color: #90cdf4; font-weight: 600; font-size: 13px; }
+        .tt-off { color: #a0aec0; padding-top: 4px; }
+        .tt-badge { background: #4A90E2; color: white; border-radius: 8px; padding: 1px 8px; font-size: 12px; margin-left: 8px; font-weight: 600; }
+        .home-card-1 { background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 100%); color: white; border-left: 5px solid #60a5fa; padding: 20px; border-radius: 16px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+        .home-card-2 { background: linear-gradient(135deg, #14532d 0%, #166534 100%); color: white; border-left: 5px solid #4ade80; padding: 20px; border-radius: 16px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+        .home-card-3 { background: linear-gradient(135deg, #831843 0%, #9d174d 100%); color: white; border-left: 5px solid #f472b6; padding: 20px; border-radius: 16px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+        #MainMenu {visibility: hidden;}
+        footer {visibility: hidden;}
+    </style>
+    """, unsafe_allow_html=True)
+else:
+    st.markdown("""
+    <style>
+        .stApp { background-color: #f8f9fa; }
+        .stButton>button, .stDownloadButton>button { border-radius: 12px; font-weight: 600; border: 1px solid #e0e0e0; }
+        [data-testid="stSidebar"] .stButton>button { width: 100%; border-radius: 8px; text-align: left; padding: 10px 15px; margin-bottom: 5px; background-color: white; }
+        .forum-card { background: white; padding: 18px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); margin-bottom: 10px; border-left: 5px solid #4A90E2; word-wrap: break-word; }
+        .reply-text { background: #f1f3f5; padding: 10px 15px; border-radius: 10px; margin-top: 8px; font-size: 14px; word-wrap: break-word; }
+        .meta { color: #868e96; font-size: 12px; }
+        .tt-card { background: white; border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; border-left: 5px solid #cbd5e1; }
+        .tt-today { border-left-color: #4A90E2; background: #eef5ff; }
+        .tt-day { font-weight: 700; font-size: 17px; margin-bottom: 4px; }
+        .tt-slot { padding: 8px 0; border-top: 1px solid #eef0f2; font-size: 15px; }
+        .tt-time { color: #2f6fba; font-weight: 600; font-size: 13px; }
+        .tt-off { color: #868e96; padding-top: 4px; }
+        .tt-badge { background: #4A90E2; color: white; border-radius: 8px; padding: 1px 8px; font-size: 12px; margin-left: 8px; font-weight: 600; }
+        .home-card-1 { background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%); border-left: 5px solid #0284c7; padding: 20px; border-radius: 16px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        .home-card-2 { background: linear-gradient(135deg, #dcfce7 0%, #bbf7d0 100%); border-left: 5px solid #16a34a; padding: 20px; border-radius: 16px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        .home-card-3 { background: linear-gradient(135deg, #fce7f3 0%, #fbcfe8 100%); border-left: 5px solid #db2777; padding: 20px; border-radius: 16px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        #MainMenu {visibility: hidden;}
+        footer {visibility: hidden;}
+    </style>
+    """, unsafe_allow_html=True)
 
 # ------------------------------------------------------------- 2. DATABASE
 def db():
@@ -651,6 +652,56 @@ elif page == "⚡ Live Chat":
     else:
         st.info("Sign in from the sidebar to join the chat.")
 
+  # ------------------------------------------------------- STUDENT DASHBOARD
+elif page == "🎓 My Dashboard":
+    if not me:
+        st.warning("Please sign in from the sidebar to view your dashboard.")
+        st.stop()
+
+    st.markdown(f"<h1>Welcome back, {me['name'].split()[0]}! 👋</h1>", unsafe_allow_html=True)
+    st.write("Here is a summary of your activity on the Stats Hub.")
+
+    my_questions = q("SELECT COUNT(*) as c FROM questions WHERE reg_number = ?", (me['reg'],))[0]['c']
+    my_groups = q("SELECT COUNT(*) as c FROM study_groups WHERE creator_reg = ?", (me['reg'],))[0]['c']
+    my_resources = q("SELECT COUNT(*) as c FROM resources WHERE uploader = ?", (me['name'],))[0]['c']
+    
+    st.divider()
+    col1, col2, col3 = st.columns(3)
+    col1.metric("Questions Asked", my_questions)
+    col2.metric("Study Groups Created", my_groups)
+    col3.metric("Resources Uploaded", my_resources)
+
+    st.divider()
+
+    st.subheader("📝 Your Recent Questions")
+    my_q_list = q("SELECT id, question, date FROM questions WHERE reg_number = ? ORDER BY id DESC LIMIT 3", (me['reg'],))
+    
+    if not my_q_list:
+        st.info("You haven't asked any questions yet. Go to the Class Forum to ask your first one!")
+    else:
+        for q_item in my_q_list:
+            st.markdown(f"**You asked:** {q_item['question']}")
+            st.caption(f"On {str(q_item['date'])[:10]}")
+            replies = q("SELECT COUNT(*) as c FROM replies WHERE question_id = ?", (q_item['id'],))[0]['c']
+            if replies > 0:
+                st.success(f"💬 You have {replies} reply/replies on this question!")
+            else:
+                st.warning("No replies yet. Hang tight!")
+
+    st.divider()
+
+    st.subheader("📖 Your Study Groups")
+    my_g_list = q("SELECT unit_code, meeting_spot, date FROM study_groups WHERE creator_reg = ? ORDER BY id DESC", (me['reg'],))
+    
+    if not my_g_list:
+        st.info("You haven't created any study groups yet. Check out the Study Groups page.")
+    else:
+        for g_item in my_g_list:
+            with st.container(border=True):
+                st.markdown(f"**{g_item['unit_code']}**")
+                st.write(f"📍 {g_item['meeting_spot']}")
+                st.caption(f"Created on {str(g_item['date'])[:10]}")
+
 # ------------------------------------------------------- ADMIN ANALYTICS
 elif page == "📊 Admin Analytics":
     if not is_admin:
@@ -693,59 +744,3 @@ elif page == "📊 Admin Analytics":
         st.info(f"{latest_res[0]['uploader']} uploaded: {latest_res[0]['title']}")
     else:
         st.write("No resources yet.")
-
-# ------------------------------------------------------- STUDENT DASHBOARD
-elif page == "🎓 My Dashboard":
-    if not me:
-        st.warning("Please sign in from the sidebar to view your dashboard.")
-        st.stop()
-
-    st.markdown(f"<h1>Welcome back, {me['name'].split()[0]}! 👋</h1>", unsafe_allow_html=True)
-    st.write("Here is a summary of your activity on the Stats Hub.")
-
-    # 1. Fetch User Specific Data
-    my_questions = q("SELECT COUNT(*) as c FROM questions WHERE reg_number = ?", (me['reg'],))[0]['c']
-    my_groups = q("SELECT COUNT(*) as c FROM study_groups WHERE creator_reg = ?", (me['reg'],))[0]['c']
-    my_resources = q("SELECT COUNT(*) as c FROM resources WHERE uploader = ?", (me['name'],))[0]['c']
-    
-    # 2. Display User Stats
-    st.divider()
-    col1, col2, col3 = st.columns(3)
-    col1.metric("Questions Asked", my_questions)
-    col2.metric("Study Groups Created", my_groups)
-    col3.metric("Resources Uploaded", my_resources)
-
-    st.divider()
-
-    # 3. List My Recent Questions
-    st.subheader("📝 Your Recent Questions")
-    my_q_list = q("SELECT id, question, date FROM questions WHERE reg_number = ? ORDER BY id DESC LIMIT 3", (me['reg'],))
-    
-    if not my_q_list:
-        st.info("You haven't asked any questions yet. Go to the Class Forum to ask your first one!")
-    else:
-        for q_item in my_q_list:
-            st.markdown(f"**You asked:** {q_item['question']}")
-            st.caption(f"On {str(q_item['date'])[:10]}")
-            
-            # Check for replies to this specific question
-            replies = q("SELECT COUNT(*) as c FROM replies WHERE question_id = ?", (q_item['id'],))[0]['c']
-            if replies > 0:
-                st.success(f"💬 You have {replies} reply/replies on this question!")
-            else:
-                st.warning("No replies yet. Hang tight!")
-
-    st.divider()
-
-    # 4. List My Study Groups
-    st.subheader("📖 Your Study Groups")
-    my_g_list = q("SELECT unit_code, meeting_spot, date FROM study_groups WHERE creator_reg = ? ORDER BY id DESC", (me['reg'],))
-    
-    if not my_g_list:
-        st.info("You haven't created any study groups yet. Check out the Study Groups page.")
-    else:
-        for g_item in my_g_list:
-            with st.container(border=True):
-                st.markdown(f"**{g_item['unit_code']}**")
-                st.write(f"📍 {g_item['meeting_spot']}")
-                st.caption(f"Created on {str(g_item['date'])[:10]}")
