@@ -168,7 +168,7 @@ try:
 except Exception:
     ADMIN_PASSWORD = None
 
-PAGES = ["🏠 Home", "📅 Timetable", "👥 Class Register", "📌 Notice Board", "📚 Resource Vault", "💬 Class Forum", "📖 Study Groups", "🕵️ Confessions", "⚡ Live Chat", "📊 Admin Analytics"]
+PAGES = ["🏠 Home", "🎓 My Dashboard", "📅 Timetable", "👥 Class Register", "📌 Notice Board", "📚 Resource Vault", "💬 Class Forum", "📖 Study Groups", "🕵️ Confessions", "⚡ Live Chat", "📊 Admin Analytics"]
 
 with st.sidebar:
     st.markdown("<h1 style='text-align: center;'>✨ Stats Hub ✨</h1>", unsafe_allow_html=True)
@@ -693,3 +693,59 @@ elif page == "📊 Admin Analytics":
         st.info(f"{latest_res[0]['uploader']} uploaded: {latest_res[0]['title']}")
     else:
         st.write("No resources yet.")
+
+# ------------------------------------------------------- STUDENT DASHBOARD
+elif page == "🎓 My Dashboard":
+    if not me:
+        st.warning("Please sign in from the sidebar to view your dashboard.")
+        st.stop()
+
+    st.markdown(f"<h1>Welcome back, {me['name'].split()[0]}! 👋</h1>", unsafe_allow_html=True)
+    st.write("Here is a summary of your activity on the Stats Hub.")
+
+    # 1. Fetch User Specific Data
+    my_questions = q("SELECT COUNT(*) as c FROM questions WHERE reg_number = ?", (me['reg'],))[0]['c']
+    my_groups = q("SELECT COUNT(*) as c FROM study_groups WHERE creator_reg = ?", (me['reg'],))[0]['c']
+    my_resources = q("SELECT COUNT(*) as c FROM resources WHERE uploader = ?", (me['name'],))[0]['c']
+    
+    # 2. Display User Stats
+    st.divider()
+    col1, col2, col3 = st.columns(3)
+    col1.metric("Questions Asked", my_questions)
+    col2.metric("Study Groups Created", my_groups)
+    col3.metric("Resources Uploaded", my_resources)
+
+    st.divider()
+
+    # 3. List My Recent Questions
+    st.subheader("📝 Your Recent Questions")
+    my_q_list = q("SELECT id, question, date FROM questions WHERE reg_number = ? ORDER BY id DESC LIMIT 3", (me['reg'],))
+    
+    if not my_q_list:
+        st.info("You haven't asked any questions yet. Go to the Class Forum to ask your first one!")
+    else:
+        for q_item in my_q_list:
+            st.markdown(f"**You asked:** {q_item['question']}")
+            st.caption(f"On {str(q_item['date'])[:10]}")
+            
+            # Check for replies to this specific question
+            replies = q("SELECT COUNT(*) as c FROM replies WHERE question_id = ?", (q_item['id'],))[0]['c']
+            if replies > 0:
+                st.success(f"💬 You have {replies} reply/replies on this question!")
+            else:
+                st.warning("No replies yet. Hang tight!")
+
+    st.divider()
+
+    # 4. List My Study Groups
+    st.subheader("📖 Your Study Groups")
+    my_g_list = q("SELECT unit_code, meeting_spot, date FROM study_groups WHERE creator_reg = ? ORDER BY id DESC", (me['reg'],))
+    
+    if not my_g_list:
+        st.info("You haven't created any study groups yet. Check out the Study Groups page.")
+    else:
+        for g_item in my_g_list:
+            with st.container(border=True):
+                st.markdown(f"**{g_item['unit_code']}**")
+                st.write(f"📍 {g_item['meeting_spot']}")
+                st.caption(f"Created on {str(g_item['date'])[:10]}")
