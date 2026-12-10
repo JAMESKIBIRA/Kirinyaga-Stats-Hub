@@ -59,6 +59,29 @@ if dark_mode:
             background-color: #262730 !important; 
             color: #FAFAFA !important; 
         }
+
+        /* Force Sidebar Inputs and Labels to be dark mode */
+        [data-testid="stSidebar"] label {
+            color: #FAFAFA !important;
+        }
+        [data-testid="stSidebar"] input {
+            background-color: #262730 !important;
+            color: #FAFAFA !important;
+            border: 1px solid #4A90E2 !important;
+        }
+        [data-testid="stSidebar"] input::placeholder {
+            color: #a0aec0 !important;
+        }
+
+        /* Force Form Submit Buttons to be visible */
+        button[kind="primaryFormSubmit"], button[kind="secondaryFormSubmit"] {
+            background-color: #4A90E2 !important;
+            color: white !important;
+            border: none !important;
+            border-radius: 8px !important;
+            font-weight: 600 !important;
+            padding: 8px 16px !important;
+        }
         
         /* Metric text fixes */
         [data-testid="stMetricValue"], [data-testid="stMetricLabel"] {
