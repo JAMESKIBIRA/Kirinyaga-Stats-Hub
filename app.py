@@ -154,8 +154,7 @@ try:
 except Exception:
     ADMIN_PASSWORD = None
 
-PAGES = ["🏠 Home", "📅 Timetable", "👥 Class Register", "📌 Notice Board",
-         "📚 Resource Vault", "💬 Class Forum", "⚡ Live Chat"]
+PAGES = ["🏠 Home", "📅 Timetable", "👥 Class Register", "📌 Notice Board", "📚 Resource Vault", "💬 Class Forum", "📖 Study Groups", "⚡ Live Chat"]
 
 with st.sidebar:
     st.markdown("<h1 style='text-align: center;'>✨ Stats Hub ✨</h1>", unsafe_allow_html=True)
@@ -552,3 +551,43 @@ elif page == "⚡ Live Chat":
                     st.warning("Type a message first.")
     else:
         st.info("Sign in from the sidebar to join the chat.")
+
+
+# --------------------------------------------------------- STUDY GROUPS
+elif page == "📖 Study Groups":
+    st.title("📖 Study Group Finder")
+    st.write("Find classmates to study with, or create your own group!")
+
+    if require_student():
+        with st.expander("➕ Create a Study Group"):
+            with st.form("create_group", clear_on_submit=True):
+                unit = st.text_input("Unit Code (e.g., STA 2344)")
+                spot = st.text_input("Meeting Spot (e.g., Library 2nd Floor)")
+                desc = st.text_area("What are you studying?")
+                if st.form_submit_button("Post Group 🚀"):
+                    if unit.strip() and spot.strip():
+                        ex("INSERT INTO study_groups (unit_code, creator_name, creator_reg, meeting_spot, description) VALUES (?,?,?,?,?)",
+                           (norm_unit(unit), me["name"], me["reg"], spot.strip()[:100], desc.strip()[:200]))
+                        st.success("Study group posted!")
+                        st.rerun()
+                    else:
+                        st.error("Unit code and meeting spot are required.")
+
+    st.divider()
+    groups = q("SELECT id, unit_code, creator_name, meeting_spot, description, date FROM study_groups ORDER BY id DESC")
+
+    if not groups:
+        st.info("No study groups yet. Be the first to create one!")
+    
+    for g in groups:
+        with st.container(border=True):
+            st.markdown(f"### {g['unit_code']}")
+            st.write(f"**Where:** {g['meeting_spot']}")
+            if g['description']:
+                st.write(f"**Details:** {g['description']}")
+            st.caption(f"Created by {g['creator_name']} on {str(g['date'])[:10]}")
+            
+            if is_admin:
+                if st.button("🗑️ Delete Group", key=f"del_group_{g['id']}"):
+                    ex("DELETE FROM study_groups WHERE id=?", (g['id'],))
+                    st.rerun()
