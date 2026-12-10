@@ -15,7 +15,6 @@ st.set_page_config(page_title="Kirinyaga Stats Hub", page_icon="✨",
                    layout="wide", initial_sidebar_state="auto")
 
 EAT = timezone(timedelta(hours=3))  # Kenya time, no daylight saving
-DB_FILE = "stats_hub_v6.db"  # old SQLite file, only used by the old backup panel
 MAX_UPLOAD_MB = 15
 
 st.markdown("""
@@ -103,6 +102,8 @@ def init_db():
             cur.execute("CREATE TABLE IF NOT EXISTS students (id SERIAL PRIMARY KEY, name TEXT, reg_number TEXT UNIQUE, pin_hash TEXT, pin_salt TEXT)")
             cur.execute("CREATE TABLE IF NOT EXISTS chat (id SERIAL PRIMARY KEY, name TEXT, reg_number TEXT, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
         conn.commit()
+
+
 init_db()
 
 
@@ -218,22 +219,6 @@ with st.sidebar:
                         st.error("Incorrect password.")
     else:
         st.success("👑 Admin mode")
-        with st.expander("💾 Backup and restore"):
-            st.caption("Streamlit Cloud can reset files on restart. Download a backup after big updates.")
-            if os.path.exists(DB_FILE):
-                with open(DB_FILE, "rb") as f:
-                    st.download_button("Download backup", f.read(), file_name="stats_hub_backup.db",
-                                       key="dl_backup")
-            restore = st.file_uploader("Restore from backup (.db)", type=["db"], key="restore_file")
-            if restore is not None and st.button("Restore now", key="btn_restore"):
-                data = restore.read()
-                if data.startswith(b"SQLite format 3"):
-                    with open(DB_FILE, "wb") as f:
-                        f.write(data)
-                    st.success("Restored.")
-                    st.rerun()
-                else:
-                    st.error("That is not a valid database file.")
         if st.button("Logout", key="btn_admin_logout"):
             st.session_state.is_admin = False
             st.rerun()
@@ -342,7 +327,7 @@ elif page == "👥 Class Register":
                         ex("INSERT INTO students (name, reg_number, pin_hash, pin_salt) VALUES (?,?,?,?)",
                            (n.strip().upper()[:80], reg, hash_pin(p, salt), salt))
                         st.success("You're in! Sign in from the sidebar to post.")
-                    except sqlite3.IntegrityError:
+                    except psycopg2.IntegrityError:
                         st.error("That reg number is already registered.")
 
     total = q("SELECT COUNT(*) AS n FROM students")[0]["n"]
@@ -454,7 +439,7 @@ elif page == "📚 Resource Vault":
             a, b = st.columns([2, 1])
             with a:
                 if st.session_state.get(f"prep_{r['id']}"):
-                    blob = q("SELECT file_data FROM resources WHERE id=?", (r["id"],))[0]["file_data"]
+                    blob = bytes(q("SELECT file_data FROM resources WHERE id=?", (r["id"],))[0]["file_data"])
                     mime = ("application/pdf" if r["file_name"].lower().endswith(".pdf")
                             else "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
                     st.download_button("⬇️ Download", data=blob, file_name=r["file_name"],
@@ -543,25 +528,7 @@ elif page == "⚡ Live Chat":
     st.divider()
 
     def show_messages():
-        rows = q("SELECT name, reg_number, message FROM (SELECT * FROM chat ORDER BY id DESC LIMIT 50) ORDER BY id")
+        rows = q("SELECT name, reg_number, message FROM (SELECT * FROM chat ORDER BY id DESC LIMIT 50) AS t ORDER BY id")
         if not rows:
             st.info("No messages yet. Say hi 👋")
         for m in rows:
-            mine = bool(me) and m["reg_number"] == me["reg"]
-            with st.chat_message("user" if mine else "assistant"):
-                st.markdown(f"**{safe(m['name'])}**", unsafe_allow_html=True)
-                st.markdown(safe(m["message"]), unsafe_allow_html=True)
-
-    if hasattr(st, "fragment"):
-        st.fragment(run_every=5)(show_messages)()
-    else:
-        show_messages()
-        st.button("🔄 Refresh", key="chat_refresh")
-
-    if me:
-        if prompt := st.chat_input("Type your message here..."):
-            ex("INSERT INTO chat (name, reg_number, message) VALUES (?,?,?)",
-               (me["name"], me["reg"], prompt.strip()[:500]))
-            st.rerun()
-    else:
-        require_student()
