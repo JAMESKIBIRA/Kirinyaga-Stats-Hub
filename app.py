@@ -51,20 +51,20 @@ st.markdown("""
         padding: 1px 8px; font-size: 12px; margin-left: 8px; font-weight: 600;
     }
     .home-card-1 {
-    background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%);
-    border-left: 5px solid #0284c7; padding: 20px; border-radius: 16px;
-    margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);
-}
-.home-card-2 {
-    background: linear-gradient(135deg, #dcfce7 0%, #bbf7d0 100%);
-    border-left: 5px solid #16a34a; padding: 20px; border-radius: 16px;
-    margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);
-}
-.home-card-3 {
-    background: linear-gradient(135deg, #fce7f3 0%, #fbcfe8 100%);
-    border-left: 5px solid #db2777; padding: 20px; border-radius: 16px;
-    margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);
-}
+        background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%);
+        border-left: 5px solid #0284c7; padding: 20px; border-radius: 16px;
+        margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+    }
+    .home-card-2 {
+        background: linear-gradient(135deg, #dcfce7 0%, #bbf7d0 100%);
+        border-left: 5px solid #16a34a; padding: 20px; border-radius: 16px;
+        margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+    }
+    .home-card-3 {
+        background: linear-gradient(135deg, #fce7f3 0%, #fbcfe8 100%);
+        border-left: 5px solid #db2777; padding: 20px; border-radius: 16px;
+        margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+    }
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
 </style>
@@ -82,7 +82,6 @@ def db():
 
 
 def _fix(sql):
-    """Let the old SQLite-style SQL run on Postgres."""
     return sql.replace("?", "%s").replace(" LIKE ", " ILIKE ")
 
 
@@ -101,7 +100,6 @@ def ex(sql, params=()):
 
 
 def norm_unit(s):
-    """'sta2344' / 'STA 2344' -> 'STA 2344'"""
     s = re.sub(r"\s+", "", s.strip().upper())
     m = re.match(r"^([A-Z]{2,4})(\d{3,4})$", s)
     return f"{m.group(1)} {m.group(2)}" if m else s
@@ -116,6 +114,8 @@ def init_db():
             cur.execute("CREATE TABLE IF NOT EXISTS replies (id SERIAL PRIMARY KEY, question_id INTEGER, reply_name TEXT, reply TEXT, reg_number TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
             cur.execute("CREATE TABLE IF NOT EXISTS students (id SERIAL PRIMARY KEY, name TEXT, reg_number TEXT UNIQUE, pin_hash TEXT, pin_salt TEXT)")
             cur.execute("CREATE TABLE IF NOT EXISTS chat (id SERIAL PRIMARY KEY, name TEXT, reg_number TEXT, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+            cur.execute("CREATE TABLE IF NOT EXISTS study_groups (id SERIAL PRIMARY KEY, unit_code TEXT, creator_name TEXT, creator_reg TEXT, meeting_spot TEXT, description TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+            cur.execute("CREATE TABLE IF NOT EXISTS confessions (id SERIAL PRIMARY KEY, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
         conn.commit()
 
 
@@ -124,7 +124,6 @@ init_db()
 
 # ------------------------------------------------------------- 3. HELPERS
 def safe(text):
-    """Escape user text so it can never inject HTML/JS into the page."""
     return html.escape(str(text)).replace("\n", "<br>")
 
 
@@ -185,14 +184,13 @@ with st.sidebar:
         with st.expander("🎓 Student sign-in"):
             si_reg = st.text_input("Reg number", key="si_reg", placeholder="PA100/G/28530/25")
             si_pin = st.text_input("PIN (4-6 digits)", type="password", key="si_pin")
-            st.caption("First time? Register on the Class Register page. If you were added by the admin, "
-                       "signing in the first time sets your PIN.")
+            st.caption("First time? Register on the Class Register page.")
             if st.button("Sign in", key="btn_signin"):
                 row = q("SELECT * FROM students WHERE reg_number = ?", (norm_reg(si_reg),))
                 if st.session_state.pin_fails >= 8:
-                    st.error("Too many attempts. Reload the app and try again later.")
+                    st.error("Too many attempts. Reload later.")
                 elif not row:
-                    st.error("Reg number not in the register. Register first.")
+                    st.error("Reg number not in the register.")
                 else:
                     s = row[0]
                     if not valid_pin(si_pin):
@@ -211,16 +209,16 @@ with st.sidebar:
                         st.session_state.pin_fails += 1
                         st.error("Wrong PIN.")
 
-    # ---- Admin login (rate-limited, no hard-coded password)
+    # ---- Admin login
     if not st.session_state.is_admin:
         with st.expander("🔐 Admin login"):
             if not ADMIN_PASSWORD:
-                st.warning("Admin is disabled. Add ADMIN_PASSWORD to your Streamlit secrets.")
+                st.warning("Admin is disabled. Add ADMIN_PASSWORD to secrets.")
             else:
                 password = st.text_input("Password", type="password", key="admin_pw")
                 if st.button("Login", key="btn_admin_login"):
                     if time.time() < st.session_state.admin_locked_until:
-                        st.error("Locked for a few minutes after too many attempts.")
+                        st.error("Locked for a few minutes.")
                     elif hmac.compare_digest(password.encode(), str(ADMIN_PASSWORD).encode()):
                         st.session_state.is_admin = True
                         st.session_state.admin_fails = 0
@@ -261,41 +259,40 @@ if page == "🏠 Home":
         st.info("👋 Welcome! Check the timetable or ask a question in the forum.")
 
     c1, c2, c3 = st.columns(3)
-
-with c1:
-    st.markdown("""
-    <div class='home-card-1'>
-        <h3>📅 Timetable</h3>
-        <p>Daily classes, venues and times, with today highlighted.</p>
-    </div>
-    """, unsafe_allow_html=True)
-    st.button("Open timetable", use_container_width=True, key="h1", on_click=go, args=("📅 Timetable",))
     
-with c2:
-    st.markdown("""
-    <div class='home-card-2'>
-        <h3>📚 Resource Vault</h3>
-        <p>Download past papers, notes and modules shared by the class.</p>
-    </div>
-    """, unsafe_allow_html=True)
-    st.button("Open vault", use_container_width=True, key="h2", on_click=go, args=("📚 Resource Vault",))
-    
-with c3:
-    st.markdown("""
-    <div class='home-card-3'>
-        <h3>💬 Class Forum</h3>
-        <p>Ask questions and help classmates with answers.</p>
-    </div>
-    """, unsafe_allow_html=True)
-    st.button("Open forum", use_container_width=True, key="h3", on_click=go, args=("💬 Class Forum",))
+    with c1:
+        st.markdown("""
+        <div class='home-card-1'>
+            <h3>📅 Timetable</h3>
+            <p>Daily classes, venues and times, with today highlighted.</p>
+        </div>
+        """, unsafe_allow_html=True)
+        st.button("Open timetable", use_container_width=True, key="h1", on_click=go, args=("📅 Timetable",))
+        
+    with c2:
+        st.markdown("""
+        <div class='home-card-2'>
+            <h3>📚 Resource Vault</h3>
+            <p>Download past papers, notes and modules shared by the class.</p>
+        </div>
+        """, unsafe_allow_html=True)
+        st.button("Open vault", use_container_width=True, key="h2", on_click=go, args=("📚 Resource Vault",))
+        
+    with c3:
+        st.markdown("""
+        <div class='home-card-3'>
+            <h3>💬 Class Forum</h3>
+            <p>Ask questions and help classmates with answers.</p>
+        </div>
+        """, unsafe_allow_html=True)
+        st.button("Open forum", use_container_width=True, key="h3", on_click=go, args=("💬 Class Forum",))
 
     st.divider()
     st.subheader("🔗 Share the app")
     st.code("https://kirinyaga-stats-james.streamlit.app", language="text")
 
-
 # ------------------------------------------------------------- TIMETABLE
-    elif page == "📅 Timetable":
+elif page == "📅 Timetable":
     st.title("📅 Class Timetable")
     st.write("**Stage: Y2.S1 (August - December 2026/2027)**")
 
@@ -546,44 +543,6 @@ elif page == "💬 Class Forum":
         st.session_state.q_limit = limit + 15
         st.rerun()
 
-# -------------------------------------------------------------- LIVE CHAT
-elif page == "⚡ Live Chat":
-    st.title("⚡ Live Chat Room")
-    st.write("Chat with the class. New messages appear every few seconds.")
-
-    if is_admin and st.button("🗑️ Clear chat history", type="primary", key="btn_clear_chat"):
-        ex("DELETE FROM chat")
-        st.rerun()
-
-    st.divider()
-
-    def show_messages():
-        rows = q("SELECT name, reg_number, message, date FROM (SELECT * FROM chat ORDER BY id DESC LIMIT 50) AS t ORDER BY id")
-        if not rows:
-            st.info("No messages yet. Say hi 👋")
-        for m in rows:
-            is_me = me and m["reg_number"] == me["reg"]
-            st.markdown(
-                f"<div class='reply-text'><b>{safe(m['name'])}</b>: {safe(m['message'])}"
-                f"<div class='meta'>{str(m['date'])[11:16]}</div></div>",
-                unsafe_allow_html=True)
-
-    show_messages()
-
-    if me:
-        with st.form("send_chat", clear_on_submit=True):
-            msg = st.text_input("Message", placeholder="Type a message...")
-            if st.form_submit_button("Send 🚀"):
-                if msg.strip():
-                    ex("INSERT INTO chat (name, reg_number, message) VALUES (?,?,?)",
-                       (me["name"], me["reg"], msg.strip()[:500]))
-                    st.rerun()
-                else:
-                    st.warning("Type a message first.")
-    else:
-        st.info("Sign in from the sidebar to join the chat.")
-
-
 # --------------------------------------------------------- STUDY GROUPS
 elif page == "📖 Study Groups":
     st.title("📖 Study Group Finder")
@@ -623,51 +582,6 @@ elif page == "📖 Study Groups":
                     ex("DELETE FROM study_groups WHERE id=?", (g['id'],))
                     st.rerun()
 
-# ------------------------------------------------------- ADMIN ANALYTICS
-elif page == "📊 Admin Analytics":
-    if not is_admin:
-        st.error("⛔ Access Denied. You must be an Admin to view this page.")
-        st.stop()
-
-    st.title("📊 Admin Analytics Dashboard")
-    st.write("Welcome, Admin. Here is the current health of the Kirinyaga Stats Hub.")
-
-    # Fetch stats from database
-    total_students = q("SELECT COUNT(*) as c FROM students")[0]['c']
-    total_questions = q("SELECT COUNT(*) as c FROM questions")[0]['c']
-    total_replies = q("SELECT COUNT(*) as c FROM replies")[0]['c']
-    total_resources = q("SELECT COUNT(*) as c FROM resources")[0]['c']
-    total_groups = q("SELECT COUNT(*) as c FROM study_groups")[0]['c']
-    total_messages = q("SELECT COUNT(*) as c FROM chat")[0]['c']
-
-    # Display stats in columns
-    col1, col2, col3 = st.columns(3)
-    col1.metric("Total Registered Students", total_students)
-    col2.metric("Total Forum Questions", total_questions)
-    col3.metric("Total Forum Replies", total_replies)
-
-    col4, col5, col6 = st.columns(3)
-    col4.metric("Total Resources Uploaded", total_resources)
-    col5.metric("Active Study Groups", total_groups)
-    col6.metric("Total Chat Messages", total_messages)
-
-    st.divider()
-    
-    st.subheader("Recent Activity")
-    st.write("**Latest Question:**")
-    latest_q = q("SELECT name, question FROM questions ORDER BY id DESC LIMIT 1")
-    if latest_q:
-        st.info(f"{latest_q[0]['name']} asked: {latest_q[0]['question']}")
-    else:
-        st.write("No questions yet.")
-
-    st.write("**Latest Resource:**")
-    latest_res = q("SELECT title, uploader FROM resources ORDER BY id DESC LIMIT 1")
-    if latest_res:
-        st.info(f"{latest_res[0]['uploader']} uploaded: {latest_res[0]['title']}")
-    else:
-        st.write("No resources yet.")
-
 # ---------------------------------------------------- ANONYMOUS CONFESSIONS
 elif page == "🕵️ Confessions":
     st.title("🕵️ Anonymous Confessions")
@@ -700,3 +614,82 @@ elif page == "🕵️ Confessions":
                 if st.button("🗑️ Delete", key=f"del_conf_{c['id']}"):
                     ex("DELETE FROM confessions WHERE id=?", (c['id'],))
                     st.rerun()
+
+# -------------------------------------------------------------- LIVE CHAT
+elif page == "⚡ Live Chat":
+    st.title("⚡ Live Chat Room")
+    st.write("Chat with the class. New messages appear every few seconds.")
+
+    if is_admin and st.button("🗑️ Clear chat history", type="primary", key="btn_clear_chat"):
+        ex("DELETE FROM chat")
+        st.rerun()
+
+    st.divider()
+
+    def show_messages():
+        rows = q("SELECT name, reg_number, message, date FROM (SELECT * FROM chat ORDER BY id DESC LIMIT 50) AS t ORDER BY id")
+        if not rows:
+            st.info("No messages yet. Say hi 👋")
+        for m in rows:
+            st.markdown(
+                f"<div class='reply-text'><b>{safe(m['name'])}</b>: {safe(m['message'])}"
+                f"<div class='meta'>{str(m['date'])[11:16]}</div></div>",
+                unsafe_allow_html=True)
+
+    show_messages()
+
+    if me:
+        with st.form("send_chat", clear_on_submit=True):
+            msg = st.text_input("Message", placeholder="Type a message...")
+            if st.form_submit_button("Send 🚀"):
+                if msg.strip():
+                    ex("INSERT INTO chat (name, reg_number, message) VALUES (?,?,?)",
+                       (me["name"], me["reg"], msg.strip()[:500]))
+                    st.rerun()
+                else:
+                    st.warning("Type a message first.")
+    else:
+        st.info("Sign in from the sidebar to join the chat.")
+
+# ------------------------------------------------------- ADMIN ANALYTICS
+elif page == "📊 Admin Analytics":
+    if not is_admin:
+        st.error("⛔ Access Denied. You must be an Admin to view this page.")
+        st.stop()
+
+    st.title("📊 Admin Analytics Dashboard")
+    st.write("Welcome, Admin. Here is the current health of the Kirinyaga Stats Hub.")
+
+    total_students = q("SELECT COUNT(*) as c FROM students")[0]['c']
+    total_questions = q("SELECT COUNT(*) as c FROM questions")[0]['c']
+    total_replies = q("SELECT COUNT(*) as c FROM replies")[0]['c']
+    total_resources = q("SELECT COUNT(*) as c FROM resources")[0]['c']
+    total_groups = q("SELECT COUNT(*) as c FROM study_groups")[0]['c']
+    total_messages = q("SELECT COUNT(*) as c FROM chat")[0]['c']
+
+    col1, col2, col3 = st.columns(3)
+    col1.metric("Total Registered Students", total_students)
+    col2.metric("Total Forum Questions", total_questions)
+    col3.metric("Total Forum Replies", total_replies)
+
+    col4, col5, col6 = st.columns(3)
+    col4.metric("Total Resources Uploaded", total_resources)
+    col5.metric("Active Study Groups", total_groups)
+    col6.metric("Total Chat Messages", total_messages)
+
+    st.divider()
+    
+    st.subheader("Recent Activity")
+    st.write("**Latest Question:**")
+    latest_q = q("SELECT name, question FROM questions ORDER BY id DESC LIMIT 1")
+    if latest_q:
+        st.info(f"{latest_q[0]['name']} asked: {latest_q[0]['question']}")
+    else:
+        st.write("No questions yet.")
+
+    st.write("**Latest Resource:**")
+    latest_res = q("SELECT title, uploader FROM resources ORDER BY id DESC LIMIT 1")
+    if latest_res:
+        st.info(f"{latest_res[0]['uploader']} uploaded: {latest_res[0]['title']}")
+    else:
+        st.write("No resources yet.")
