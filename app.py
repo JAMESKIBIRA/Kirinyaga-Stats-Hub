@@ -262,7 +262,7 @@ if page == "🏠 Home":
 
     c1, c2, c3 = st.columns(3)
 
-    with c1:
+with c1:
     st.markdown("""
     <div class='home-card-1'>
         <h3>📅 Timetable</h3>
