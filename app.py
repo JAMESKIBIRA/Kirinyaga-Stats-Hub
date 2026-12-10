@@ -200,13 +200,24 @@ try:
 except Exception:
     ADMIN_PASSWORD = None
 
-PAGES = ["🏠 Home", "🎓 My Dashboard", "📅 Timetable", "👥 Class Register", "📌 Notice Board", "📚 Resource Vault", "💬 Class Forum", "📖 Study Groups", "🕵️ Confessions", "🔔 Notifications", "⚡ Live Chat", "📊 Admin Analytics"]
+# --- Build the PAGES list with Notification Count ---
+me = st.session_state.student
+unread_count = 0
+if me:
+    unread_count = q("SELECT COUNT(*) as c FROM notifications WHERE user_reg = ? AND is_read = FALSE", (me['reg'],))[0]['c']
+
+notif_label = f"🔔 Notifications ({unread_count})" if unread_count > 0 else "🔔 Notifications"
+
+PAGES = [
+    "🏠 Home", "🎓 My Dashboard", "📅 Timetable", "👥 Class Register", 
+    "📌 Notice Board", "📚 Resource Vault", "💬 Class Forum", "📖 Study Groups", 
+    "🕵️ Confessions", notif_label, "⚡ Live Chat", "📊 Admin Analytics"
+]
 
 with st.sidebar:
     st.markdown("<h1 style='text-align: center;'>✨ Stats Hub ✨</h1>", unsafe_allow_html=True)
 
     # ---- Student sign-in
-    me = st.session_state.student
     if me:
         st.success(f"🎓 {me['name']}")
         if st.button("Sign out", key="btn_signout"):
@@ -269,12 +280,16 @@ with st.sidebar:
 
     st.divider()
     for p in PAGES:
-        if st.button(p, use_container_width=True, key=f"nav_{p}"):
-            go(p)
+        # Handle the dynamic notification button label
+        if "Notifications" in p:
+            if st.button(p, use_container_width=True, key="nav_notifications"):
+                go("🔔 Notifications")
+        else:
+            if st.button(p, use_container_width=True, key=f"nav_{p}"):
+                go(p)
 
 page = st.session_state.page
 is_admin = st.session_state.is_admin
-me = st.session_state.student
 
 # ------------------------------------------------------------------ HOME
 if page == "🏠 Home":
@@ -715,7 +730,7 @@ elif page == "⚡ Live Chat":
                     st.warning("Type a message first.")
     else:
         st.info("Sign in from the sidebar to join the chat.")
-      
+
 # ------------------------------------------------------- STUDENT DASHBOARD
 elif page == "🎓 My Dashboard":
     if not me:
@@ -766,7 +781,8 @@ elif page == "🎓 My Dashboard":
                 st.write(f"📍 {g_item['meeting_spot']}")
                 st.caption(f"Created on {str(g_item['date'])[:10]}")
 
- # ------------------------------------------------------- ADMIN ANALYTICS
+
+# ------------------------------------------------------- ADMIN ANALYTICS
 elif page == "📊 Admin Analytics":
     if not is_admin:
         st.error("⛔ Access Denied. You must be an Admin to view this page.")
@@ -808,4 +824,3 @@ elif page == "📊 Admin Analytics":
         st.info(f"{latest_res[0]['uploader']} uploaded: {latest_res[0]['title']}")
     else:
         st.write("No resources yet.")
-      
