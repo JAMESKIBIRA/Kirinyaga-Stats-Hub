@@ -117,6 +117,7 @@ def init_db():
             cur.execute("CREATE TABLE IF NOT EXISTS chat (id SERIAL PRIMARY KEY, name TEXT, reg_number TEXT, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
             cur.execute("CREATE TABLE IF NOT EXISTS study_groups (id SERIAL PRIMARY KEY, unit_code TEXT, creator_name TEXT, creator_reg TEXT, meeting_spot TEXT, description TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
             cur.execute("CREATE TABLE IF NOT EXISTS confessions (id SERIAL PRIMARY KEY, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+            cur.execute("CREATE TABLE IF NOT EXISTS notifications (id SERIAL PRIMARY KEY, user_reg TEXT, message TEXT, is_read BOOLEAN DEFAULT FALSE, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
         conn.commit()
 
 
@@ -169,7 +170,7 @@ try:
 except Exception:
     ADMIN_PASSWORD = None
 
-PAGES = ["🏠 Home", "🎓 My Dashboard", "📅 Timetable", "👥 Class Register", "📌 Notice Board", "📚 Resource Vault", "💬 Class Forum", "📖 Study Groups", "🕵️ Confessions", "⚡ Live Chat", "📊 Admin Analytics"]
+PAGES = ["🏠 Home", "🎓 My Dashboard", "📅 Timetable", "👥 Class Register", "📌 Notice Board", "📚 Resource Vault", "💬 Class Forum", "📖 Study Groups", "🕵️ Confessions", "🔔 Notifications", "⚡ Live Chat", "📊 Admin Analytics"]
 
 with st.sidebar:
     st.markdown("<h1 style='text-align: center;'>✨ Stats Hub ✨</h1>", unsafe_allow_html=True)
@@ -530,6 +531,14 @@ elif page == "💬 Class Forum":
                         if r_text.strip():
                             ex("INSERT INTO replies (question_id, reply_name, reply, reg_number) VALUES (?,?,?,?)",
                                (ques["id"], me["name"], r_text.strip()[:2000], me["reg"]))
+                            
+                            # Create a notification for the question owner
+                            q_owner = q("SELECT reg_number FROM questions WHERE id=?", (ques["id"],))
+                            if q_owner and q_owner[0]['reg_number'] != me['reg']:
+                                notif_msg = f"{me['name']} replied to your question: '{ques['question'][:30]}...'"
+                                ex("INSERT INTO notifications (user_reg, message) VALUES (?, ?)", 
+                                   (q_owner[0]['reg_number'], notif_msg))
+                            
                             st.rerun()
                         else:
                             st.warning("Write a reply first.")
@@ -616,6 +625,32 @@ elif page == "🕵️ Confessions":
                     ex("DELETE FROM confessions WHERE id=?", (c['id'],))
                     st.rerun()
 
+# ------------------------------------------------------- NOTIFICATIONS
+elif page == "🔔 Notifications":
+    st.title("🔔 Notifications")
+    st.write("Your recent activity alerts.")
+
+    if not me:
+        st.warning("Please sign in to view your notifications.")
+        st.stop()
+
+    my_notifs = q("SELECT id, message, date, is_read FROM notifications WHERE user_reg = ? ORDER BY id DESC", (me['reg'],))
+    
+    if not my_notifs:
+        st.info("You have no notifications yet.")
+    else:
+        if st.button("Mark all as read ✅"):
+            ex("UPDATE notifications SET is_read = TRUE WHERE user_reg = ?", (me['reg'],))
+            st.rerun()
+
+        for n in my_notifs:
+            with st.container(border=True):
+                if not n['is_read']:
+                    st.markdown(f"🔵 **{n['message']}**")
+                else:
+                    st.write(f"⚪ {n['message']}")
+                st.caption(f"Received on {str(n['date'])[:16]}")
+
 # -------------------------------------------------------------- LIVE CHAT
 elif page == "⚡ Live Chat":
     st.title("⚡ Live Chat Room")
@@ -652,7 +687,7 @@ elif page == "⚡ Live Chat":
     else:
         st.info("Sign in from the sidebar to join the chat.")
 
-  # ------------------------------------------------------- STUDENT DASHBOARD
+# ------------------------------------------------------- STUDENT DASHBOARD
 elif page == "🎓 My Dashboard":
     if not me:
         st.warning("Please sign in from the sidebar to view your dashboard.")
