@@ -29,8 +29,27 @@ if dark_mode:
     st.markdown("""
     <style>
         .stApp { background-color: #0E1117; color: #FAFAFA; }
-        .stButton>button, .stDownloadButton>button { background-color: #262730; color: white; border: 1px solid #4A90E2; border-radius: 12px; font-weight: 600; }
-        [data-testid="stSidebar"] .stButton>button { width: 100%; border-radius: 8px; text-align: left; padding: 10px 15px; margin-bottom: 5px; background-color: #262730; color: white; }
+        
+        /* Fix text inputs and text areas in dark mode */
+        .stTextInput>div>div>input, .stTextArea>div>div>textarea {
+            background-color: #262730 !important;
+            color: #FAFAFA !important;
+            border: 1px solid #4A90E2 !important;
+        }
+        .stTextInput>div>div>input::placeholder, .stTextArea>div>div>textarea::placeholder {
+            color: #a0aec0 !important;
+        }
+
+        /* Make button text visible in dark mode */
+        .stButton>button, .stDownloadButton>button { 
+            background-color: #262730; color: #FAFAFA !important; 
+            border: 1px solid #4A90E2; border-radius: 12px; font-weight: 600; 
+        }
+        
+        [data-testid="stSidebar"] .stButton>button { 
+            width: 100%; border-radius: 8px; text-align: left; 
+            padding: 10px 15px; margin-bottom: 5px; background-color: #262730; color: #FAFAFA !important; 
+        }
         .forum-card { background: #262730; color: white; padding: 18px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); margin-bottom: 10px; border-left: 5px solid #4A90E2; word-wrap: break-word; }
         .reply-text { background: #1E1E1E; color: #FAFAFA; padding: 10px 15px; border-radius: 10px; margin-top: 8px; font-size: 14px; word-wrap: break-word; }
         .meta { color: #a0aec0; font-size: 12px; }
