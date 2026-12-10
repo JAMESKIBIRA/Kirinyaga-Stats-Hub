@@ -1,5 +1,6 @@
 import streamlit as st
-import sqlite3
+import psycopg2
+from psycopg2.extras import RealDictCursor
 import html
 import re
 import hmac
@@ -14,7 +15,7 @@ st.set_page_config(page_title="Kirinyaga Stats Hub", page_icon="✨",
                    layout="wide", initial_sidebar_state="auto")
 
 EAT = timezone(timedelta(hours=3))  # Kenya time, no daylight saving
-DB_FILE = "stats_hub_v6.db"
+DB_FILE = "stats_hub_v6.db"  # old SQLite file, only used by the old backup panel
 MAX_UPLOAD_MB = 15
 
 st.markdown("""
@@ -58,19 +59,30 @@ st.markdown("""
 
 # ------------------------------------------------------------- 2. DATABASE
 def db():
-    conn = sqlite3.connect(DB_FILE)
-    conn.row_factory = sqlite3.Row
-    return conn
+    try:
+        url = st.secrets["DATABASE_URL"]
+    except Exception:
+        st.error("DATABASE_URL is missing from Streamlit Secrets.")
+        st.stop()
+    return psycopg2.connect(url, connect_timeout=10)
+
+
+def _fix(sql):
+    """Let the old SQLite-style SQL run on Postgres."""
+    return sql.replace("?", "%s").replace(" LIKE ", " ILIKE ")
 
 
 def q(sql, params=()):
     with closing(db()) as conn:
-        return conn.execute(sql, params).fetchall()
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(_fix(sql), params)
+            return cur.fetchall()
 
 
 def ex(sql, params=()):
     with closing(db()) as conn:
-        conn.execute(sql, params)
+        with conn.cursor() as cur:
+            cur.execute(_fix(sql), params)
         conn.commit()
 
 
@@ -83,33 +95,14 @@ def norm_unit(s):
 
 def init_db():
     with closing(db()) as conn:
-        c = conn.cursor()
-        c.execute("CREATE TABLE IF NOT EXISTS notices (id INTEGER PRIMARY KEY AUTOINCREMENT, message TEXT)")
-        c.execute("CREATE TABLE IF NOT EXISTS resources (id INTEGER PRIMARY KEY AUTOINCREMENT, unit_code TEXT, title TEXT, file_name TEXT, file_data BLOB)")
-        c.execute("CREATE TABLE IF NOT EXISTS questions (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, question TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
-        c.execute("CREATE TABLE IF NOT EXISTS replies (id INTEGER PRIMARY KEY AUTOINCREMENT, question_id INTEGER, reply_name TEXT, reply TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
-        c.execute("CREATE TABLE IF NOT EXISTS students (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, reg_number TEXT UNIQUE)")
-        c.execute("CREATE TABLE IF NOT EXISTS chat (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, reg_number TEXT, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
-        # Safe migrations: add new columns to the existing tables
-        for table, col in [("notices", "posted_at TEXT"),
-                           ("resources", "uploader TEXT"),
-                           ("resources", "uploaded_at TEXT"),
-                           ("questions", "reg_number TEXT"),
-                           ("replies", "reg_number TEXT"),
-                           ("students", "pin_hash TEXT"),
-                           ("students", "pin_salt TEXT")]:
-            try:
-                c.execute(f"ALTER TABLE {table} ADD COLUMN {col}")
-            except sqlite3.OperationalError:
-                pass  # column already exists
-        # Normalise old unit codes (STA2344 -> STA 2344)
-        for row in c.execute("SELECT id, unit_code FROM resources").fetchall():
-            fixed = norm_unit(row["unit_code"] or "")
-            if fixed != row["unit_code"]:
-                conn.execute("UPDATE resources SET unit_code=? WHERE id=?", (fixed, row["id"]))
+        with conn.cursor() as cur:
+            cur.execute("CREATE TABLE IF NOT EXISTS notices (id SERIAL PRIMARY KEY, message TEXT, posted_at TEXT)")
+            cur.execute("CREATE TABLE IF NOT EXISTS resources (id SERIAL PRIMARY KEY, unit_code TEXT, title TEXT, file_name TEXT, file_data BYTEA, uploader TEXT, uploaded_at TEXT)")
+            cur.execute("CREATE TABLE IF NOT EXISTS questions (id SERIAL PRIMARY KEY, name TEXT, question TEXT, reg_number TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+            cur.execute("CREATE TABLE IF NOT EXISTS replies (id SERIAL PRIMARY KEY, question_id INTEGER, reply_name TEXT, reply TEXT, reg_number TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+            cur.execute("CREATE TABLE IF NOT EXISTS students (id SERIAL PRIMARY KEY, name TEXT, reg_number TEXT UNIQUE, pin_hash TEXT, pin_salt TEXT)")
+            cur.execute("CREATE TABLE IF NOT EXISTS chat (id SERIAL PRIMARY KEY, name TEXT, reg_number TEXT, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
         conn.commit()
-
-
 init_db()
 
 
