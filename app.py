@@ -28,12 +28,18 @@ st.session_state.dark_mode = dark_mode
 if dark_mode:
     st.markdown("""
     <style>
+        /* 1. Force Sidebar Background to be Dark */
+        [data-testid="stSidebar"] {
+            background-color: #0E1117 !important;
+        }
+
+        /* 2. Main App Background */
         .stApp { background-color: #0E1117; color: #FAFAFA; }
         
-        /* Force ALL labels to be white */
+        /* 3. Force ALL labels to be white */
         label { color: #FAFAFA !important; font-weight: 500 !important; }
         
-        /* Force ALL text inputs and text areas to be dark with white text */
+        /* 4. Force ALL text inputs and text areas to be dark with white text */
         input, textarea {
             background-color: #262730 !important;
             color: #FAFAFA !important;
@@ -44,7 +50,7 @@ if dark_mode:
             color: #a0aec0 !important;
         }
 
-        /* Force all buttons to be visible */
+        /* 5. Force all buttons to be visible */
         .stButton>button, .stDownloadButton>button { 
             background-color: #262730 !important; 
             color: #FAFAFA !important; 
@@ -52,7 +58,7 @@ if dark_mode:
             border-radius: 12px; font-weight: 600; 
         }
         
-        /* Sidebar specific button fixes */
+        /* 6. Sidebar specific button fixes */
         [data-testid="stSidebar"] .stButton>button { 
             width: 100%; border-radius: 8px; text-align: left; 
             padding: 10px 15px; margin-bottom: 5px; 
@@ -60,20 +66,16 @@ if dark_mode:
             color: #FAFAFA !important; 
         }
 
-        /* Force Sidebar Inputs and Labels to be dark mode */
-        [data-testid="stSidebar"] label {
-            color: #FAFAFA !important;
-        }
+        /* 7. Force Sidebar Inputs to be dark mode */
+        [data-testid="stSidebar"] label { color: #FAFAFA !important; }
         [data-testid="stSidebar"] input {
             background-color: #262730 !important;
             color: #FAFAFA !important;
             border: 1px solid #4A90E2 !important;
         }
-        [data-testid="stSidebar"] input::placeholder {
-            color: #a0aec0 !important;
-        }
+        [data-testid="stSidebar"] input::placeholder { color: #a0aec0 !important; }
 
-        /* Force Form Submit Buttons to be visible */
+        /* 8. Force Form Submit Buttons (Post Question, Reply, etc.) to be visible */
         button[kind="primaryFormSubmit"], button[kind="secondaryFormSubmit"] {
             background-color: #4A90E2 !important;
             color: white !important;
@@ -83,15 +85,11 @@ if dark_mode:
             padding: 8px 16px !important;
         }
         
-        /* Metric text fixes */
-        [data-testid="stMetricValue"], [data-testid="stMetricLabel"] {
-            color: #FAFAFA !important;
-        }
-        [data-testid="stMetricDelta"] {
-            color: #a0aec0 !important;
-        }
+        /* 9. Metric text fixes */
+        [data-testid="stMetricValue"], [data-testid="stMetricLabel"] { color: #FAFAFA !important; }
+        [data-testid="stMetricDelta"] { color: #a0aec0 !important; }
 
-        /* File Uploader Fixes */
+        /* 10. File Uploader Fixes (The Final Piece) */
         [data-testid="stFileUploader"] {
             background-color: #262730 !important;
             border: 1px solid #4A90E2 !important;
@@ -99,11 +97,20 @@ if dark_mode:
         }
         [data-testid="stFileUploaderDropzone"] {
             background-color: #1E1E1E !important;
+            border: 1px dashed #4A90E2 !important;
         }
-        [data-testid="stFileUploader"] span, [data-testid="stFileUploader"] small, [data-testid="stFileUploader"] p {
+        [data-testid="stFileUploader"] button {
+            color: #FAFAFA !important;
+            background-color: #4A90E2 !important;
+        }
+        [data-testid="stFileUploader"] span, 
+        [data-testid="stFileUploader"] small, 
+        [data-testid="stFileUploader"] p,
+        [data-testid="stFileUploader"] div {
             color: #FAFAFA !important;
         }
 
+        /* Custom UI Elements */
         .forum-card { background: #262730; color: white; padding: 18px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); margin-bottom: 10px; border-left: 5px solid #4A90E2; word-wrap: break-word; }
         .reply-text { background: #1E1E1E; color: #FAFAFA; padding: 10px 15px; border-radius: 10px; margin-top: 8px; font-size: 14px; word-wrap: break-word; }
         .meta { color: #a0aec0; font-size: 12px; }
