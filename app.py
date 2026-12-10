@@ -30,17 +30,21 @@ if dark_mode:
     <style>
         .stApp { background-color: #0E1117; color: #FAFAFA; }
         
-        /* Force input boxes to be dark with white text */
-        div[data-baseweb="input"] > div, div[data-baseweb="base-input"] > input, textarea {
+        /* Force ALL labels to be white */
+        label { color: #FAFAFA !important; font-weight: 500 !important; }
+        
+        /* Force ALL text inputs and text areas to be dark with white text */
+        input, textarea {
             background-color: #262730 !important;
             color: #FAFAFA !important;
             border: 1px solid #4A90E2 !important;
+            border-radius: 8px !important;
         }
         input::placeholder, textarea::placeholder {
             color: #a0aec0 !important;
         }
 
-        /* Force buttons to have white text and visible background */
+        /* Force all buttons to be visible */
         .stButton>button, .stDownloadButton>button { 
             background-color: #262730 !important; 
             color: #FAFAFA !important; 
@@ -48,6 +52,7 @@ if dark_mode:
             border-radius: 12px; font-weight: 600; 
         }
         
+        /* Sidebar specific button fixes */
         [data-testid="stSidebar"] .stButton>button { 
             width: 100%; border-radius: 8px; text-align: left; 
             padding: 10px 15px; margin-bottom: 5px; 
@@ -55,10 +60,25 @@ if dark_mode:
             color: #FAFAFA !important; 
         }
         
-        /* Form submit buttons */
-        button[kind="primaryFormSubmit"], button[kind="secondaryFormSubmit"] {
-            background-color: #4A90E2 !important;
-            color: white !important;
+        /* Metric text fixes */
+        [data-testid="stMetricValue"], [data-testid="stMetricLabel"] {
+            color: #FAFAFA !important;
+        }
+        [data-testid="stMetricDelta"] {
+            color: #a0aec0 !important;
+        }
+
+        /* File Uploader Fixes */
+        [data-testid="stFileUploader"] {
+            background-color: #262730 !important;
+            border: 1px solid #4A90E2 !important;
+            border-radius: 10px;
+        }
+        [data-testid="stFileUploaderDropzone"] {
+            background-color: #1E1E1E !important;
+        }
+        [data-testid="stFileUploader"] span, [data-testid="stFileUploader"] small, [data-testid="stFileUploader"] p {
+            color: #FAFAFA !important;
         }
 
         .forum-card { background: #262730; color: white; padding: 18px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); margin-bottom: 10px; border-left: 5px solid #4A90E2; word-wrap: break-word; }
@@ -780,7 +800,6 @@ elif page == "🎓 My Dashboard":
                 st.markdown(f"**{g_item['unit_code']}**")
                 st.write(f"📍 {g_item['meeting_spot']}")
                 st.caption(f"Created on {str(g_item['date'])[:10]}")
-
 
 # ------------------------------------------------------- ADMIN ANALYTICS
 elif page == "📊 Admin Analytics":
