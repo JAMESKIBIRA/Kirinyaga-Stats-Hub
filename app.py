@@ -154,7 +154,7 @@ try:
 except Exception:
     ADMIN_PASSWORD = None
 
-PAGES = ["🏠 Home", "📅 Timetable", "👥 Class Register", "📌 Notice Board", "📚 Resource Vault", "💬 Class Forum", "📖 Study Groups", "⚡ Live Chat", "📊 Admin Analytics"]
+PAGES = ["🏠 Home", "📅 Timetable", "👥 Class Register", "📌 Notice Board", "📚 Resource Vault", "💬 Class Forum", "📖 Study Groups", "🕵️ Confessions", "⚡ Live Chat", "📊 Admin Analytics"]
 
 with st.sidebar:
     st.markdown("<h1 style='text-align: center;'>✨ Stats Hub ✨</h1>", unsafe_allow_html=True)
@@ -636,3 +636,36 @@ elif page == "📊 Admin Analytics":
         st.info(f"{latest_res[0]['uploader']} uploaded: {latest_res[0]['title']}")
     else:
         st.write("No resources yet.")
+
+# ---------------------------------------------------- ANONYMOUS CONFESSIONS
+elif page == "🕵️ Confessions":
+    st.title("🕵️ Anonymous Confessions")
+    st.write("A safe space to ask sensitive questions, vent, or share advice. No names, no judgment. 🤫")
+
+    if require_student():
+        with st.form("post_confession", clear_on_submit=True):
+            text = st.text_area("What's on your mind?")
+            if st.form_submit_button("Post Anonymously 🚀"):
+                if text.strip():
+                    ex("INSERT INTO confessions (message) VALUES (?)", (text.strip()[:1000],))
+                    st.success("Posted anonymously!")
+                    st.rerun()
+                else:
+                    st.warning("Write something first.")
+
+    st.divider()
+    confs = q("SELECT id, message, date FROM confessions ORDER BY id DESC")
+
+    if not confs:
+        st.info("No confessions yet. The room is silent... 👀")
+    
+    for c in confs:
+        with st.container(border=True):
+            st.markdown(f"🤫 **Anonymous**")
+            st.write(c['message'])
+            st.caption(f"Posted on {str(c['date'])[:10]}")
+            
+            if is_admin:
+                if st.button("🗑️ Delete", key=f"del_conf_{c['id']}"):
+                    ex("DELETE FROM confessions WHERE id=?", (c['id'],))
+                    st.rerun()
