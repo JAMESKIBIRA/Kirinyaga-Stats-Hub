@@ -528,7 +528,27 @@ elif page == "⚡ Live Chat":
     st.divider()
 
     def show_messages():
-        rows = q("SELECT name, reg_number, message FROM (SELECT * FROM chat ORDER BY id DESC LIMIT 50) AS t ORDER BY id")
+        rows = q("SELECT name, reg_number, message, date FROM (SELECT * FROM chat ORDER BY id DESC LIMIT 50) AS t ORDER BY id")
         if not rows:
             st.info("No messages yet. Say hi 👋")
         for m in rows:
+            is_me = me and m["reg_number"] == me["reg"]
+            st.markdown(
+                f"<div class='reply-text'><b>{safe(m['name'])}</b>: {safe(m['message'])}"
+                f"<div class='meta'>{str(m['date'])[11:16]}</div></div>",
+                unsafe_allow_html=True)
+
+    show_messages()
+
+    if me:
+        with st.form("send_chat", clear_on_submit=True):
+            msg = st.text_input("Message", placeholder="Type a message...")
+            if st.form_submit_button("Send 🚀"):
+                if msg.strip():
+                    ex("INSERT INTO chat (name, reg_number, message) VALUES (?,?,?)",
+                       (me["name"], me["reg"], msg.strip()[:500]))
+                    st.rerun()
+                else:
+                    st.warning("Type a message first.")
+    else:
+        st.info("Sign in from the sidebar to join the chat.")
