@@ -293,6 +293,7 @@ with c3:
     st.subheader("🔗 Share the app")
     st.code("https://kirinyaga-stats-james.streamlit.app", language="text")
 
+
 # ------------------------------------------------------------- TIMETABLE
 elif page == "📅 Timetable":
     st.title("📅 Class Timetable")
