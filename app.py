@@ -295,7 +295,7 @@ with c3:
 
 
 # ------------------------------------------------------------- TIMETABLE
-elif page == "📅 Timetable":
+    elif page == "📅 Timetable":
     st.title("📅 Class Timetable")
     st.write("**Stage: Y2.S1 (August - December 2026/2027)**")
 
