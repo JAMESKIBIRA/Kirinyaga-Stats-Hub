@@ -28,8 +28,8 @@ st.session_state.dark_mode = dark_mode
 if dark_mode:
     st.markdown("""
     <style>
-        /* 1. FORCE SIDEBAR BACKGROUND (Inner Div) */
-        [data-testid="stSidebar"] > div:first-child {
+        /* 1. FORCE SIDEBAR BACKGROUND (The Final Missing Piece) */
+        section[data-testid="stSidebar"], [data-testid="stSidebar"] > div {
             background-color: #0E1117 !important;
         }
 
@@ -339,7 +339,7 @@ if page == "🏠 Home":
     
     # --- EXAM COUNTDOWN TIMER ---
     # Set your exam date here (Year, Month, Day, Hour, Minute)
-    exam_date = datetime(2026, 12, 18, 8, 0)  # Example: Dec 18th at 8:00 AM
+    exam_date = datetime(2026, 12, 18, 8, 0, tzinfo=EAT)  # Example: Dec 18th at 8:00 AM
     now = datetime.now(EAT)
     
     if exam_date > now:
