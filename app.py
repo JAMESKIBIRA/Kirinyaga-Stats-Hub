@@ -28,41 +28,28 @@ st.session_state.dark_mode = dark_mode
 if dark_mode:
     st.markdown("""
     <style>
-        /* 1. FORCE SIDEBAR BACKGROUND (The Absolute Final Fix) */
-        [data-testid="stSidebar"], 
-        [data-testid="stSidebar"] > div,
-        [data-testid="stSidebar"] > div > div,
-        .st-emotion-cache-1cypcdb,
-        .st-emotion-cache-1wmy9hl {
-            background-color: #0E1117 !important;
-        }
-
-        /* 2. Main App Background */
+        /* Force Main App Background */
         .stApp { background-color: #0E1117; color: #FAFAFA; }
         
-        /* 3. Force ALL labels to be white */
+        /* Force Labels */
         label { color: #FAFAFA !important; font-weight: 500 !important; }
         
-        /* 4. Force ALL text inputs and text areas to be dark with white text */
+        /* Force Inputs */
         input, textarea {
             background-color: #262730 !important;
             color: #FAFAFA !important;
             border: 1px solid #4A90E2 !important;
             border-radius: 8px !important;
         }
-        input::placeholder, textarea::placeholder {
-            color: #a0aec0 !important;
-        }
+        input::placeholder, textarea::placeholder { color: #a0aec0 !important; }
 
-        /* 5. Force all buttons to be visible */
+        /* Force Buttons */
         .stButton>button, .stDownloadButton>button { 
             background-color: #262730 !important; 
             color: #FAFAFA !important; 
             border: 1px solid #4A90E2 !important; 
             border-radius: 12px; font-weight: 600; 
         }
-        
-        /* 6. Sidebar specific button fixes */
         [data-testid="stSidebar"] .stButton>button { 
             width: 100%; border-radius: 8px; text-align: left; 
             padding: 10px 15px; margin-bottom: 5px; 
@@ -70,7 +57,7 @@ if dark_mode:
             color: #FAFAFA !important; 
         }
 
-        /* 7. Force Form Submit Buttons to be visible */
+        /* Force Form Buttons */
         button[kind="primaryFormSubmit"], button[kind="secondaryFormSubmit"] {
             background-color: #4A90E2 !important;
             color: white !important;
@@ -80,34 +67,22 @@ if dark_mode:
             padding: 8px 16px !important;
         }
         
-        /* 8. Metric text fixes */
+        /* Metrics */
         [data-testid="stMetricValue"], [data-testid="stMetricLabel"] { color: #FAFAFA !important; }
-        [data-testid="stMetricDelta"] { color: #a0aec0 !important; }
 
-        /* 9. File Uploader Fixes */
+        /* File Uploader */
         [data-testid="stFileUploader"] {
             background-color: #262730 !important;
             border: 1px solid #4A90E2 !important;
             border-radius: 10px;
         }
-        [data-testid="stFileUploaderDropzone"] {
-            background-color: #1E1E1E !important;
-            border: 1px dashed #4A90E2 !important;
-        }
-        [data-testid="stFileUploaderDropzone"] button {
-            color: white !important;
-            background-color: #4A90E2 !important;
-        }
-        [data-testid="stFileUploader"] span, 
-        [data-testid="stFileUploader"] small, 
-        [data-testid="stFileUploader"] p,
-        [data-testid="stFileUploader"] div {
-            color: #FAFAFA !important;
-        }
+        [data-testid="stFileUploaderDropzone"] { background-color: #1E1E1E !important; }
+        [data-testid="stFileUploaderDropzone"] button { color: white !important; background-color: #4A90E2 !important; }
+        [data-testid="stFileUploader"] span, [data-testid="stFileUploader"] small, [data-testid="stFileUploader"] p, [data-testid="stFileUploader"] div { color: #FAFAFA !important; }
 
-        /* Custom UI Elements */
-        .forum-card { background: #262730; color: white; padding: 18px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); margin-bottom: 10px; border-left: 5px solid #4A90E2; word-wrap: break-word; }
-        .reply-text { background: #1E1E1E; color: #FAFAFA; padding: 10px 15px; border-radius: 10px; margin-top: 8px; font-size: 14px; word-wrap: break-word; }
+        /* Custom Cards */
+        .forum-card { background: #262730; color: white; padding: 18px; border-radius: 16px; margin-bottom: 10px; border-left: 5px solid #4A90E2; }
+        .reply-text { background: #1E1E1E; color: #FAFAFA; padding: 10px 15px; border-radius: 10px; margin-top: 8px; font-size: 14px; }
         .meta { color: #a0aec0; font-size: 12px; }
         .tt-card { background: #262730; color: white; border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; border-left: 5px solid #cbd5e1; }
         .tt-today { border-left-color: #4A90E2; background: #1e3a8a; }
@@ -116,9 +91,9 @@ if dark_mode:
         .tt-time { color: #90cdf4; font-weight: 600; font-size: 13px; }
         .tt-off { color: #a0aec0; padding-top: 4px; }
         .tt-badge { background: #4A90E2; color: white; border-radius: 8px; padding: 1px 8px; font-size: 12px; margin-left: 8px; font-weight: 600; }
-        .home-card-1 { background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 100%); color: white; border-left: 5px solid #60a5fa; padding: 20px; border-radius: 16px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
-        .home-card-2 { background: linear-gradient(135deg, #14532d 0%, #166534 100%); color: white; border-left: 5px solid #4ade80; padding: 20px; border-radius: 16px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
-        .home-card-3 { background: linear-gradient(135deg, #831843 0%, #9d174d 100%); color: white; border-left: 5px solid #f472b6; padding: 20px; border-radius: 16px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+        .home-card-1 { background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 100%); color: white; border-left: 5px solid #60a5fa; padding: 20px; border-radius: 16px; margin-bottom: 15px; }
+        .home-card-2 { background: linear-gradient(135deg, #14532d 0%, #166534 100%); color: white; border-left: 5px solid #4ade80; padding: 20px; border-radius: 16px; margin-bottom: 15px; }
+        .home-card-3 { background: linear-gradient(135deg, #831843 0%, #9d174d 100%); color: white; border-left: 5px solid #f472b6; padding: 20px; border-radius: 16px; margin-bottom: 15px; }
         #MainMenu {visibility: hidden;}
         footer {visibility: hidden;}
     </style>
@@ -129,8 +104,8 @@ else:
         .stApp { background-color: #f8f9fa; }
         .stButton>button, .stDownloadButton>button { border-radius: 12px; font-weight: 600; border: 1px solid #e0e0e0; }
         [data-testid="stSidebar"] .stButton>button { width: 100%; border-radius: 8px; text-align: left; padding: 10px 15px; margin-bottom: 5px; background-color: white; }
-        .forum-card { background: white; padding: 18px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); margin-bottom: 10px; border-left: 5px solid #4A90E2; word-wrap: break-word; }
-        .reply-text { background: #f1f3f5; padding: 10px 15px; border-radius: 10px; margin-top: 8px; font-size: 14px; word-wrap: break-word; }
+        .forum-card { background: white; padding: 18px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); margin-bottom: 10px; border-left: 5px solid #4A90E2; }
+        .reply-text { background: #f1f3f5; padding: 10px 15px; border-radius: 10px; margin-top: 8px; font-size: 14px; }
         .meta { color: #868e96; font-size: 12px; }
         .tt-card { background: white; border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; border-left: 5px solid #cbd5e1; }
         .tt-today { border-left-color: #4A90E2; background: #eef5ff; }
@@ -139,9 +114,9 @@ else:
         .tt-time { color: #2f6fba; font-weight: 600; font-size: 13px; }
         .tt-off { color: #868e96; padding-top: 4px; }
         .tt-badge { background: #4A90E2; color: white; border-radius: 8px; padding: 1px 8px; font-size: 12px; margin-left: 8px; font-weight: 600; }
-        .home-card-1 { background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%); border-left: 5px solid #0284c7; padding: 20px; border-radius: 16px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
-        .home-card-2 { background: linear-gradient(135deg, #dcfce7 0%, #bbf7d0 100%); border-left: 5px solid #16a34a; padding: 20px; border-radius: 16px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
-        .home-card-3 { background: linear-gradient(135deg, #fce7f3 0%, #fbcfe8 100%); border-left: 5px solid #db2777; padding: 20px; border-radius: 16px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        .home-card-1 { background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%); border-left: 5px solid #0284c7; padding: 20px; border-radius: 16px; margin-bottom: 15px; }
+        .home-card-2 { background: linear-gradient(135deg, #dcfce7 0%, #bbf7d0 100%); border-left: 5px solid #16a34a; padding: 20px; border-radius: 16px; margin-bottom: 15px; }
+        .home-card-3 { background: linear-gradient(135deg, #fce7f3 0%, #fbcfe8 100%); border-left: 5px solid #db2777; padding: 20px; border-radius: 16px; margin-bottom: 15px; }
         #MainMenu {visibility: hidden;}
         footer {visibility: hidden;}
     </style>
@@ -342,8 +317,7 @@ if page == "🏠 Home":
     st.markdown("<p style='text-align: center; font-size: 18px;'>One place for BSc Statistics students at Kirinyaga University: timetable, notes, notices and class discussion. No more scrolling through WhatsApp.</p>", unsafe_allow_html=True)
     
     # --- EXAM COUNTDOWN TIMER ---
-    # Set your exam date here (Year, Month, Day, Hour, Minute) with timezone
-    exam_date = datetime(2026, 12, 18, 8, 0, tzinfo=EAT)  # Example: Dec 18th at 8:00 AM
+    exam_date = datetime(2026, 12, 18, 8, 0, tzinfo=EAT) 
     now = datetime.now(EAT)
     
     if exam_date > now:
@@ -760,7 +734,6 @@ elif page == "🔔 Notifications":
                 else:
                     st.write(f"⚪ {n['message']}")
                 
-                # FIX: AM/PM Time Format
                 formatted_time = n['date'].strftime('%Y-%m-%d %I:%M %p')
                 st.caption(f"Received on {formatted_time}")
 
