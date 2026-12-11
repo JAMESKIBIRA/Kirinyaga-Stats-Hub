@@ -28,8 +28,12 @@ st.session_state.dark_mode = dark_mode
 if dark_mode:
     st.markdown("""
     <style>
-        /* 1. FORCE SIDEBAR BACKGROUND (The Final Missing Piece) */
-        section[data-testid="stSidebar"], [data-testid="stSidebar"] > div {
+        /* 1. FORCE SIDEBAR BACKGROUND (The Absolute Final Fix) */
+        [data-testid="stSidebar"], 
+        [data-testid="stSidebar"] > div,
+        [data-testid="stSidebar"] > div > div,
+        .st-emotion-cache-1cypcdb,
+        .st-emotion-cache-1wmy9hl {
             background-color: #0E1117 !important;
         }
 
@@ -338,7 +342,7 @@ if page == "🏠 Home":
     st.markdown("<p style='text-align: center; font-size: 18px;'>One place for BSc Statistics students at Kirinyaga University: timetable, notes, notices and class discussion. No more scrolling through WhatsApp.</p>", unsafe_allow_html=True)
     
     # --- EXAM COUNTDOWN TIMER ---
-    # Set your exam date here (Year, Month, Day, Hour, Minute)
+    # Set your exam date here (Year, Month, Day, Hour, Minute) with timezone
     exam_date = datetime(2026, 12, 18, 8, 0, tzinfo=EAT)  # Example: Dec 18th at 8:00 AM
     now = datetime.now(EAT)
     
