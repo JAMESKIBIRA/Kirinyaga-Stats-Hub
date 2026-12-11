@@ -28,8 +28,8 @@ st.session_state.dark_mode = dark_mode
 if dark_mode:
     st.markdown("""
     <style>
-        /* 1. Force Sidebar Background to be Dark */
-        [data-testid="stSidebar"] {
+        /* 1. FORCE SIDEBAR BACKGROUND (Inner Div) */
+        [data-testid="stSidebar"] > div:first-child {
             background-color: #0E1117 !important;
         }
 
@@ -66,16 +66,7 @@ if dark_mode:
             color: #FAFAFA !important; 
         }
 
-        /* 7. Force Sidebar Inputs to be dark mode */
-        [data-testid="stSidebar"] label { color: #FAFAFA !important; }
-        [data-testid="stSidebar"] input {
-            background-color: #262730 !important;
-            color: #FAFAFA !important;
-            border: 1px solid #4A90E2 !important;
-        }
-        [data-testid="stSidebar"] input::placeholder { color: #a0aec0 !important; }
-
-        /* 8. Force Form Submit Buttons (Post Question, Reply, etc.) to be visible */
+        /* 7. Force Form Submit Buttons to be visible */
         button[kind="primaryFormSubmit"], button[kind="secondaryFormSubmit"] {
             background-color: #4A90E2 !important;
             color: white !important;
@@ -85,11 +76,11 @@ if dark_mode:
             padding: 8px 16px !important;
         }
         
-        /* 9. Metric text fixes */
+        /* 8. Metric text fixes */
         [data-testid="stMetricValue"], [data-testid="stMetricLabel"] { color: #FAFAFA !important; }
         [data-testid="stMetricDelta"] { color: #a0aec0 !important; }
 
-        /* 10. File Uploader Fixes (The Final Piece) */
+        /* 9. File Uploader Fixes */
         [data-testid="stFileUploader"] {
             background-color: #262730 !important;
             border: 1px solid #4A90E2 !important;
@@ -99,8 +90,8 @@ if dark_mode:
             background-color: #1E1E1E !important;
             border: 1px dashed #4A90E2 !important;
         }
-        [data-testid="stFileUploader"] button {
-            color: #FAFAFA !important;
+        [data-testid="stFileUploaderDropzone"] button {
+            color: white !important;
             background-color: #4A90E2 !important;
         }
         [data-testid="stFileUploader"] span, 
@@ -345,6 +336,27 @@ is_admin = st.session_state.is_admin
 if page == "🏠 Home":
     st.markdown("<h1 style='text-align: center;'>Welcome to the Kirinyaga Stats Hub! 📊</h1>", unsafe_allow_html=True)
     st.markdown("<p style='text-align: center; font-size: 18px;'>One place for BSc Statistics students at Kirinyaga University: timetable, notes, notices and class discussion. No more scrolling through WhatsApp.</p>", unsafe_allow_html=True)
+    
+    # --- EXAM COUNTDOWN TIMER ---
+    # Set your exam date here (Year, Month, Day, Hour, Minute)
+    exam_date = datetime(2026, 12, 18, 8, 0)  # Example: Dec 18th at 8:00 AM
+    now = datetime.now(EAT)
+    
+    if exam_date > now:
+        time_left = exam_date - now
+        days = time_left.days
+        hours, remainder = divmod(time_left.seconds, 3600)
+        minutes, _ = divmod(remainder, 60)
+        
+        st.markdown(f"""
+        <div style='background: linear-gradient(135deg, #dc2626 0%, #991b1b 100%); padding: 15px; border-radius: 12px; color: white; text-align: center; margin-bottom: 20px;'>
+            <h3>⏳ Time left until Probability & Statistics II CAT:</h3>
+            <h2>{days} Days, {hours} Hours, {minutes} Minutes</h2>
+        </div>
+        """, unsafe_allow_html=True)
+    else:
+        st.success("🎉 The CAT is here! Good luck!")
+
     st.divider()
 
     latest = q("SELECT message, posted_at FROM notices ORDER BY id DESC LIMIT 1")
@@ -743,7 +755,10 @@ elif page == "🔔 Notifications":
                     st.markdown(f"🔵 **{n['message']}**")
                 else:
                     st.write(f"⚪ {n['message']}")
-                st.caption(f"Received on {str(n['date'])[:16]}")
+                
+                # FIX: AM/PM Time Format
+                formatted_time = n['date'].strftime('%Y-%m-%d %I:%M %p')
+                st.caption(f"Received on {formatted_time}")
 
 # -------------------------------------------------------------- LIVE CHAT
 elif page == "⚡ Live Chat":
