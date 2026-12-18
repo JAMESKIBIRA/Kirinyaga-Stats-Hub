@@ -96,6 +96,42 @@ if dark_mode:
         .home-card-3 { background: linear-gradient(135deg, #831843 0%, #9d174d 100%); color: white; border-left: 5px solid #f472b6; padding: 20px; border-radius: 16px; margin-bottom: 15px; }
         #MainMenu {visibility: hidden;}
         footer {visibility: hidden;}
+
+        /* --- POINT 1 UPGRADE: Dark Mode Sidebar & Login Labels --- */
+        [data-testid="stSidebar"] {
+            background-color: #0E1117 !important;
+            border-right: 1px solid #262730 !important;
+        }
+        [data-testid="stSidebar"] > div {
+            background-color: #0E1117 !important;
+        }
+        [data-testid="stSidebar"] * {
+            color: #FAFAFA !important;
+        }
+        [data-testid="stSidebar"] [data-testid="stExpander"] {
+            background-color: #161B22 !important;
+            border: 1px solid #30363D !important;
+            border-radius: 10px !important;
+        }
+        [data-testid="stSidebar"] [data-testid="stExpander"] summary {
+            color: #FAFAFA !important;
+            font-weight: 600 !important;
+        }
+        [data-testid="stSidebar"] [data-testid="stExpander"] p,
+        [data-testid="stSidebar"] [data-testid="stExpander"] label,
+        [data-testid="stSidebar"] [data-testid="stExpander"] small,
+        [data-testid="stSidebar"] [data-testid="stExpander"] span {
+            color: #FAFAFA !important;
+        }
+        [data-testid="stSidebar"] [data-testid="stCaptionContainer"] *,
+        [data-testid="stSidebar"] small {
+            color: #9CA3AF !important;
+        }
+        [data-testid="stSidebar"] input {
+            background-color: #0D1117 !important;
+            color: #FAFAFA !important;
+            border: 1px solid #30363D !important;
+        }
     </style>
     """, unsafe_allow_html=True)
 else:
@@ -235,7 +271,10 @@ PAGES = [
 ]
 
 with st.sidebar:
-    st.markdown("<h1 style='text-align: center;'>✨ Stats Hub ✨</h1>", unsafe_allow_html=True)
+    st.markdown(
+        "<h1 style='text-align: center; color:#FAFAFA;'>✨ Stats Hub ✨</h1>",
+        unsafe_allow_html=True
+    )
 
     # ---- Student sign-in
     if me:
@@ -245,7 +284,7 @@ with st.sidebar:
             st.rerun()
     else:
         with st.expander("🎓 Student sign-in"):
-            si_reg = st.text_input("Reg number", key="si_reg", placeholder="PA100/G/28530/25")
+            si_reg = st.text_input("Registration Number", key="si_reg", placeholder="PA100/G/28530/25")
             si_pin = st.text_input("PIN (4-6 digits)", type="password", key="si_pin")
             st.caption("First time? Register on the Class Register page.")
             if st.button("Sign in", key="btn_signin"):
@@ -278,7 +317,7 @@ with st.sidebar:
             if not ADMIN_PASSWORD:
                 st.warning("Admin is disabled. Add ADMIN_PASSWORD to secrets.")
             else:
-                password = st.text_input("Password", type="password", key="admin_pw")
+                password = st.text_input("Admin Password", type="password", key="admin_pw")
                 if st.button("Login", key="btn_admin_login"):
                     if time.time() < st.session_state.admin_locked_until:
                         st.error("Locked for a few minutes.")
