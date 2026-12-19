@@ -133,21 +133,16 @@ if dark_mode:
             border: 1px solid #30363D !important;
         }
 
-        /* --- FIX: Student Name & Admin Mode boxes in Dark Sidebar --- */
-        [data-testid="stSidebar"] div[data-testid="stAlert"],
-        [data-testid="stSidebar"] div[data-testid="stNotification"],
-        [data-testid="stSidebar"] div.stAlert {
-            background-color: #161B22 !important;
-            background: #161B22 !important;
-            border: 1px solid #30363D !important;
-            border-radius: 10px !important;
+        /* --- Custom identity badges --- */
+        .user-badge-dark {
+            background-color: #161B22;
             color: #FAFAFA !important;
-        }
-        [data-testid="stSidebar"] div[data-testid="stAlert"] *,
-        [data-testid="stSidebar"] div[data-testid="stNotification"] *,
-        [data-testid="stSidebar"] div.stAlert * {
-            color: #FAFAFA !important;
-            fill: #FAFAFA !important;
+            border: 1px solid #30363D;
+            border-radius: 10px;
+            padding: 12px 15px;
+            margin-bottom: 8px;
+            font-weight: 600;
+            font-size: 15px;
         }
     </style>
     """, unsafe_allow_html=True)
@@ -172,6 +167,17 @@ else:
         .home-card-3 { background: linear-gradient(135deg, #fce7f3 0%, #fbcfe8 100%); border-left: 5px solid #db2777; padding: 20px; border-radius: 16px; margin-bottom: 15px; }
         #MainMenu {visibility: hidden;}
         footer {visibility: hidden;}
+
+        .user-badge-light {
+            background-color: #ecfdf5;
+            color: #065f46 !important;
+            border: 1px solid #a7f3d0;
+            border-radius: 10px;
+            padding: 12px 15px;
+            margin-bottom: 8px;
+            font-weight: 600;
+            font-size: 15px;
+        }
     </style>
     """, unsafe_allow_html=True)
 
@@ -316,7 +322,11 @@ with st.sidebar:
 
     # ---- Student sign-in
     if me:
-        st.success(f"🎓 {me['name']}")
+        badge_cls = "user-badge-dark" if dark_mode else "user-badge-light"
+        st.markdown(
+            f"<div class='{badge_cls}'>🎓 {safe(me['name'])}</div>",
+            unsafe_allow_html=True
+        )
         if st.button("Sign out", key="btn_signout"):
             st.session_state.student = None
             st.rerun()
@@ -370,7 +380,11 @@ with st.sidebar:
                             st.session_state.admin_fails = 0
                         st.error("Incorrect password.")
     else:
-        st.success("👑 Admin mode")
+        badge_cls = "user-badge-dark" if dark_mode else "user-badge-light"
+        st.markdown(
+            f"<div class='{badge_cls}'>👑 Admin mode</div>",
+            unsafe_allow_html=True
+        )
         if st.button("Logout", key="btn_admin_logout"):
             st.session_state.is_admin = False
             st.rerun()
