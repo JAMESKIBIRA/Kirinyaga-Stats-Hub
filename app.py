@@ -246,6 +246,23 @@ def go(page_name):
     st.session_state.page = page_name
 
 
+def format_eat_time(dt_val):
+    """Return time formatted as H:MM AM/PM in Kenya time (EAT)."""
+    if dt_val is None:
+        return ""
+    if isinstance(dt_val, str):
+        try:
+            dt_val = datetime.fromisoformat(dt_val)
+        except Exception:
+            return dt_val
+    if dt_val.tzinfo is None:
+        # DB CURRENT_TIMESTAMP is stored in UTC; attach UTC then convert to EAT
+        dt_val = dt_val.replace(tzinfo=timezone.utc).astimezone(EAT)
+    else:
+        dt_val = dt_val.astimezone(EAT)
+    return dt_val.strftime("%I:%M %p").lstrip("0")
+
+
 # --------------------------------------------------- 4. SESSION + SIDEBAR
 for key, default in [("is_admin", False), ("student", None), ("page", "🏠 Home"),
                      ("admin_fails", 0), ("admin_locked_until", 0.0), ("pin_fails", 0)]:
@@ -777,7 +794,7 @@ elif page == "🔔 Notifications":
                 formatted_time = n['date'].strftime('%Y-%m-%d %I:%M %p')
                 st.caption(f"Received on {formatted_time}")
 
-# -------------------------------------------------------------- LIVE CHAT (POINT 2 UPGRADE)
+# -------------------------------------------------------------- LIVE CHAT (POINT 2 UPGRADE + EAT TIME FIX)
 elif page == "⚡ Live Chat":
     st.title("⚡ Live Chat Room")
     st.write("Chat with the class (AM) or send private messages (PM).")
@@ -801,7 +818,7 @@ elif page == "⚡ Live Chat":
             for m in rows:
                 st.markdown(
                     f"<div class='reply-text'><b>{safe(m['name'])}</b>: {safe(m['message'])}"
-                    f"<div class='meta'>{str(m['date'])[11:16]}</div></div>",
+                    f"<div class='meta'>{format_eat_time(m['date'])}</div></div>",
                     unsafe_allow_html=True)
 
         show_messages()
@@ -811,8 +828,8 @@ elif page == "⚡ Live Chat":
                 msg = st.text_input("Message to everyone", placeholder="Type a message...")
                 if st.form_submit_button("Send 🚀"):
                     if msg.strip():
-                        ex("INSERT INTO chat (name, reg_number, message) VALUES (?,?,?)",
-                           (me["name"], me["reg"], msg.strip()[:500]))
+                        ex("INSERT INTO chat (name, reg_number, message, date) VALUES (?,?,?,?)",
+                           (me["name"], me["reg"], msg.strip()[:500], datetime.now(EAT)))
                         st.rerun()
                     else:
                         st.warning("Type a message first.")
@@ -850,7 +867,7 @@ elif page == "⚡ Live Chat":
                     who = "🟢 You" if mine else f"🔵 {safe(pm['sender_name'])}"
                     st.markdown(
                         f"<div class='reply-text'><b>{who}</b>: {safe(pm['message'])}"
-                        f"<div class='meta'>{str(pm['date'])[11:16]}</div></div>",
+                        f"<div class='meta'>{format_eat_time(pm['date'])}</div></div>",
                         unsafe_allow_html=True,
                     )
 
@@ -859,13 +876,13 @@ elif page == "⚡ Live Chat":
                     if st.form_submit_button("Send PM 🔒"):
                         if pm_text.strip():
                             ex(
-                                "INSERT INTO private_messages (sender_name, sender_reg, receiver_name, receiver_reg, message) "
-                                "VALUES (?,?,?,?,?)",
-                                (me["name"], me["reg"], target_name, target_reg, pm_text.strip()[:500]),
+                                "INSERT INTO private_messages (sender_name, sender_reg, receiver_name, receiver_reg, message, date) "
+                                "VALUES (?,?,?,?,?,?)",
+                                (me["name"], me["reg"], target_name, target_reg, pm_text.strip()[:500], datetime.now(EAT)),
                             )
                             notif_msg = f"{me['name']} sent you a private message."
-                            ex("INSERT INTO notifications (user_reg, message) VALUES (?, ?)",
-                               (target_reg, notif_msg))
+                            ex("INSERT INTO notifications (user_reg, message, date) VALUES (?, ?, ?)",
+                               (target_reg, notif_msg, datetime.now(EAT)))
                             st.rerun()
                         else:
                             st.warning("Type a message first.")
