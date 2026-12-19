@@ -204,6 +204,7 @@ def init_db():
             cur.execute("CREATE TABLE IF NOT EXISTS study_groups (id SERIAL PRIMARY KEY, unit_code TEXT, creator_name TEXT, creator_reg TEXT, meeting_spot TEXT, description TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
             cur.execute("CREATE TABLE IF NOT EXISTS confessions (id SERIAL PRIMARY KEY, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
             cur.execute("CREATE TABLE IF NOT EXISTS notifications (id SERIAL PRIMARY KEY, user_reg TEXT, message TEXT, is_read BOOLEAN DEFAULT FALSE, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+            cur.execute("CREATE TABLE IF NOT EXISTS private_messages (id SERIAL PRIMARY KEY, sender_name TEXT, sender_reg TEXT, receiver_name TEXT, receiver_reg TEXT, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
         conn.commit()
 
 
@@ -776,41 +777,98 @@ elif page == "🔔 Notifications":
                 formatted_time = n['date'].strftime('%Y-%m-%d %I:%M %p')
                 st.caption(f"Received on {formatted_time}")
 
-# -------------------------------------------------------------- LIVE CHAT
+# -------------------------------------------------------------- LIVE CHAT (POINT 2 UPGRADE)
 elif page == "⚡ Live Chat":
     st.title("⚡ Live Chat Room")
-    st.write("Chat with the class. New messages appear every few seconds.")
+    st.write("Chat with the class (AM) or send private messages (PM).")
 
-    if is_admin and st.button("🗑️ Clear chat history", type="primary", key="btn_clear_chat"):
+    if is_admin and st.button("🗑️ Clear AM chat history", type="primary", key="btn_clear_chat"):
         ex("DELETE FROM chat")
         st.rerun()
 
     st.divider()
 
-    def show_messages():
-        rows = q("SELECT name, reg_number, message, date FROM (SELECT * FROM chat ORDER BY id DESC LIMIT 50) AS t ORDER BY id")
-        if not rows:
-            st.info("No messages yet. Say hi 👋")
-        for m in rows:
-            st.markdown(
-                f"<div class='reply-text'><b>{safe(m['name'])}</b>: {safe(m['message'])}"
-                f"<div class='meta'>{str(m['date'])[11:16]}</div></div>",
-                unsafe_allow_html=True)
+    tab_am, tab_pm = st.tabs(["📢 AM (All Members)", "🔒 PM (Private Messages)"])
 
-    show_messages()
+    # ---------------- AM: ALL MEMBERS ----------------
+    with tab_am:
+        st.subheader("📢 All Members Chat (AM)")
 
-    if me:
-        with st.form("send_chat", clear_on_submit=True):
-            msg = st.text_input("Message", placeholder="Type a message...")
-            if st.form_submit_button("Send 🚀"):
-                if msg.strip():
-                    ex("INSERT INTO chat (name, reg_number, message) VALUES (?,?,?)",
-                       (me["name"], me["reg"], msg.strip()[:500]))
-                    st.rerun()
-                else:
-                    st.warning("Type a message first.")
-    else:
-        st.info("Sign in from the sidebar to join the chat.")
+        def show_messages():
+            rows = q("SELECT name, reg_number, message, date FROM (SELECT * FROM chat ORDER BY id DESC LIMIT 50) AS t ORDER BY id")
+            if not rows:
+                st.info("No messages yet. Say hi 👋")
+            for m in rows:
+                st.markdown(
+                    f"<div class='reply-text'><b>{safe(m['name'])}</b>: {safe(m['message'])}"
+                    f"<div class='meta'>{str(m['date'])[11:16]}</div></div>",
+                    unsafe_allow_html=True)
+
+        show_messages()
+
+        if me:
+            with st.form("send_chat", clear_on_submit=True):
+                msg = st.text_input("Message to everyone", placeholder="Type a message...")
+                if st.form_submit_button("Send 🚀"):
+                    if msg.strip():
+                        ex("INSERT INTO chat (name, reg_number, message) VALUES (?,?,?)",
+                           (me["name"], me["reg"], msg.strip()[:500]))
+                        st.rerun()
+                    else:
+                        st.warning("Type a message first.")
+        else:
+            st.info("Sign in from the sidebar to join the class chat.")
+
+    # ---------------- PM: PRIVATE MESSAGES ----------------
+    with tab_pm:
+        st.subheader("🔒 Private Messages (PM)")
+        if not me:
+            st.info("Sign in from the sidebar to send and view private messages.")
+        else:
+            students = q("SELECT name, reg_number FROM students WHERE reg_number != ? ORDER BY name", (me["reg"],))
+            if not students:
+                st.info("No other students registered yet.")
+            else:
+                options = [f"{s['name']} ({s['reg_number']})" for s in students]
+                choice = st.selectbox("Message who?", options, key="pm_recipient")
+                idx = options.index(choice)
+                target_name = students[idx]["name"]
+                target_reg = students[idx]["reg_number"]
+
+                pm_rows = q(
+                    "SELECT sender_name, sender_reg, receiver_name, receiver_reg, message, date "
+                    "FROM private_messages "
+                    "WHERE (sender_reg = ? AND receiver_reg = ?) "
+                    "   OR (sender_reg = ? AND receiver_reg = ?) "
+                    "ORDER BY id ASC",
+                    (me["reg"], target_reg, target_reg, me["reg"]),
+                )
+                if not pm_rows:
+                    st.info("No private messages with this student yet. Start the conversation 👇")
+                for pm in pm_rows:
+                    mine = pm["sender_reg"] == me["reg"]
+                    who = "🟢 You" if mine else f"🔵 {safe(pm['sender_name'])}"
+                    st.markdown(
+                        f"<div class='reply-text'><b>{who}</b>: {safe(pm['message'])}"
+                        f"<div class='meta'>{str(pm['date'])[11:16]}</div></div>",
+                        unsafe_allow_html=True,
+                    )
+
+                with st.form("send_pm", clear_on_submit=True):
+                    pm_text = st.text_input("Private message", placeholder=f"Message {target_name} privately...")
+                    if st.form_submit_button("Send PM 🔒"):
+                        if pm_text.strip():
+                            ex(
+                                "INSERT INTO private_messages (sender_name, sender_reg, receiver_name, receiver_reg, message) "
+                                "VALUES (?,?,?,?,?)",
+                                (me["name"], me["reg"], target_name, target_reg, pm_text.strip()[:500]),
+                            )
+                            notif_msg = f"{me['name']} sent you a private message."
+                            ex("INSERT INTO notifications (user_reg, message) VALUES (?, ?)",
+                               (target_reg, notif_msg))
+                            st.rerun()
+                        else:
+                            st.warning("Type a message first.")
 
 # ------------------------------------------------------- STUDENT DASHBOARD
 elif page == "🎓 My Dashboard":
