@@ -97,7 +97,7 @@ if dark_mode:
         #MainMenu {visibility: hidden;}
         footer {visibility: hidden;}
 
-        /* --- POINT 1 UPGRADE: Dark Mode Sidebar & Login Labels --- */
+        /* --- Dark Mode Sidebar & Login Labels --- */
         [data-testid="stSidebar"] {
             background-color: #0E1117 !important;
             border-right: 1px solid #262730 !important;
@@ -133,14 +133,21 @@ if dark_mode:
             border: 1px solid #30363D !important;
         }
 
-        /* --- FIX: Student & Admin success boxes in Dark Sidebar --- */
-        [data-testid="stSidebar"] [data-testid="stAlert"] {
+        /* --- FIX: Student Name & Admin Mode boxes in Dark Sidebar --- */
+        [data-testid="stSidebar"] div[data-testid="stAlert"],
+        [data-testid="stSidebar"] div[data-testid="stNotification"],
+        [data-testid="stSidebar"] div.stAlert {
             background-color: #161B22 !important;
+            background: #161B22 !important;
             border: 1px solid #30363D !important;
             border-radius: 10px !important;
-        }
-        [data-testid="stSidebar"] [data-testid="stAlert"] * {
             color: #FAFAFA !important;
+        }
+        [data-testid="stSidebar"] div[data-testid="stAlert"] *,
+        [data-testid="stSidebar"] div[data-testid="stNotification"] *,
+        [data-testid="stSidebar"] div.stAlert * {
+            color: #FAFAFA !important;
+            fill: #FAFAFA !important;
         }
     </style>
     """, unsafe_allow_html=True)
