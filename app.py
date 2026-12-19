@@ -132,6 +132,16 @@ if dark_mode:
             color: #FAFAFA !important;
             border: 1px solid #30363D !important;
         }
+
+        /* --- FIX: Student & Admin success boxes in Dark Sidebar --- */
+        [data-testid="stSidebar"] [data-testid="stAlert"] {
+            background-color: #161B22 !important;
+            border: 1px solid #30363D !important;
+            border-radius: 10px !important;
+        }
+        [data-testid="stSidebar"] [data-testid="stAlert"] * {
+            color: #FAFAFA !important;
+        }
     </style>
     """, unsafe_allow_html=True)
 else:
@@ -205,6 +215,7 @@ def init_db():
             cur.execute("CREATE TABLE IF NOT EXISTS confessions (id SERIAL PRIMARY KEY, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
             cur.execute("CREATE TABLE IF NOT EXISTS notifications (id SERIAL PRIMARY KEY, user_reg TEXT, message TEXT, is_read BOOLEAN DEFAULT FALSE, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
             cur.execute("CREATE TABLE IF NOT EXISTS private_messages (id SERIAL PRIMARY KEY, sender_name TEXT, sender_reg TEXT, receiver_name TEXT, receiver_reg TEXT, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+            cur.execute("CREATE TABLE IF NOT EXISTS lecture_bps (id SERIAL PRIMARY KEY, unit_code TEXT, title TEXT, file_name TEXT, file_data BYTEA, is_image BOOLEAN DEFAULT FALSE, uploader TEXT, uploaded_at TEXT)")
         conn.commit()
 
 
@@ -256,7 +267,6 @@ def format_eat_time(dt_val):
         except Exception:
             return dt_val
     if dt_val.tzinfo is None:
-        # DB CURRENT_TIMESTAMP is stored in UTC; attach UTC then convert to EAT
         dt_val = dt_val.replace(tzinfo=timezone.utc).astimezone(EAT)
     else:
         dt_val = dt_val.astimezone(EAT)
@@ -283,14 +293,17 @@ if me:
 notif_label = f"🔔 Notifications ({unread_count})" if unread_count > 0 else "🔔 Notifications"
 
 PAGES = [
-    "🏠 Home", "🎓 My Dashboard", "📅 Timetable", "👥 Class Register", 
-    "📌 Notice Board", "📚 Resource Vault", "💬 Class Forum", "📖 Study Groups", 
-    "🕵️ Confessions", notif_label, "⚡ Live Chat", "📊 Admin Analytics"
+    "🏠 Home", "🎓 My Dashboard", "📅 Timetable", "📄 Lectures",
+    "👥 Class Register", "📌 Notice Board", "📚 Resource Vault",
+    "💬 Class Forum", "📖 Study Groups", "🕵️ Confessions",
+    notif_label, "⚡ Live Chat", "📊 Admin Analytics"
 ]
 
 with st.sidebar:
+    # Dynamic title color so it is visible in both Light and Dark mode
+    title_color = "#FAFAFA" if dark_mode else "#1E293B"
     st.markdown(
-        "<h1 style='text-align: center; color:#FAFAFA;'>✨ Stats Hub ✨</h1>",
+        f"<h1 style='text-align: center; color:{title_color};'>✨ Stats Hub ✨</h1>",
         unsafe_allow_html=True
     )
 
@@ -357,7 +370,6 @@ with st.sidebar:
 
     st.divider()
     for p in PAGES:
-        # Handle the dynamic notification button label
         if "Notifications" in p:
             if st.button(p, use_container_width=True, key="nav_notifications"):
                 go("🔔 Notifications")
@@ -373,7 +385,6 @@ if page == "🏠 Home":
     st.markdown("<h1 style='text-align: center;'>Welcome to the Kirinyaga Stats Hub! 📊</h1>", unsafe_allow_html=True)
     st.markdown("<p style='text-align: center; font-size: 18px;'>One place for BSc Statistics students at Kirinyaga University: timetable, notes, notices and class discussion. No more scrolling through WhatsApp.</p>", unsafe_allow_html=True)
     
-    # --- EXAM COUNTDOWN TIMER ---
     exam_date = datetime(2026, 12, 18, 8, 0, tzinfo=EAT) 
     now = datetime.now(EAT)
     
@@ -472,6 +483,101 @@ elif page == "📅 Timetable":
             )
         parts.append("</div>")
         st.markdown("".join(parts), unsafe_allow_html=True)
+
+# ------------------------------------------------------------- LECTURES (POINT 3 UPGRADE)
+elif page == "📄 Lectures":
+    st.title("📄 Lectures — BPs & Wallpapers")
+    st.write("Upload permits of **BPs (wallpapers)** and lecture materials shared by the class.")
+
+    with st.expander("➕ Upload a BP / Wallpaper / Lecture Permit"):
+        if require_student():
+            with st.form("upload_bp", clear_on_submit=True):
+                unit_code = st.text_input("Unit code / Title tag", placeholder="STA 2344 or General")
+                title = st.text_input("Title", placeholder="CAT 1 Wallpaper / Notes BP")
+                up = st.file_uploader(
+                    "File (Images for Wallpapers, or PDF/DOCX for BP permits)",
+                    type=["png", "jpg", "jpeg", "pdf", "docx"],
+                )
+                if st.form_submit_button("Save BP 💾"):
+                    if not (unit_code.strip() and title.strip() and up):
+                        st.error("Fill in every field and choose a file.")
+                    else:
+                        data = up.read()
+                        if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
+                            st.error(f"File is too large. The limit is {MAX_UPLOAD_MB} MB.")
+                        else:
+                            is_img = up.name.lower().endswith((".png", ".jpg", ".jpeg"))
+                            ex(
+                                "INSERT INTO lecture_bps (unit_code, title, file_name, file_data, is_image, uploader, uploaded_at) "
+                                "VALUES (?,?,?,?,?,?,?)",
+                                (
+                                    norm_unit(unit_code),
+                                    title.strip()[:120],
+                                    up.name,
+                                    data,
+                                    is_img,
+                                    me["name"],
+                                    datetime.now(EAT).strftime("%d %b %Y %I:%M %p"),
+                                ),
+                            )
+                            st.success("BP saved successfully 🎉")
+                            st.rerun()
+
+    st.divider()
+    units = [r["unit_code"] for r in q("SELECT DISTINCT unit_code FROM lecture_bps ORDER BY unit_code")]
+    f1, f2 = st.columns(2)
+    unit_filter = f1.selectbox("Unit", ["All units"] + units, key="bp_unit_filter")
+    text_filter = f2.text_input("Search title", key="bp_text_filter")
+
+    sql = "SELECT id, unit_code, title, file_name, is_image, uploader, uploaded_at FROM lecture_bps WHERE 1=1"
+    params = []
+    if unit_filter != "All units":
+        sql += " AND unit_code = ?"
+        params.append(unit_filter)
+    if text_filter.strip():
+        sql += " AND title LIKE ?"
+        params.append(f"%{text_filter.strip()}%")
+    bps = q(sql + " ORDER BY id DESC", tuple(params))
+
+    if not bps:
+        st.info("No BPs or wallpapers here yet. Upload the first one.")
+    for bp in bps:
+        with st.container(border=True):
+            st.markdown(f"**{bp['unit_code']}** · {bp['title']}")
+            by = bp["uploader"] or "Unknown"
+            st.caption(f"Shared by {by} on {bp['uploaded_at']}")
+            blob = bytes(q("SELECT file_data FROM lecture_bps WHERE id=?", (bp["id"],))[0]["file_data"])
+            if bp["is_image"]:
+                st.image(blob, caption=bp["title"], use_container_width=True)
+                st.download_button(
+                    "⬇️ Download Wallpaper",
+                    data=blob,
+                    file_name=bp["file_name"],
+                    mime="image/jpeg" if bp["file_name"].lower().endswith((".jpg", ".jpeg")) else "image/png",
+                    key=f"dl_bp_{bp['id']}",
+                )
+            else:
+                a, b = st.columns([2, 1])
+                with a:
+                    mime = (
+                        "application/pdf"
+                        if bp["file_name"].lower().endswith(".pdf")
+                        else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    )
+                    st.download_button(
+                        "⬇️ Download BP Permit",
+                        data=blob,
+                        file_name=bp["file_name"],
+                        mime=mime,
+                        key=f"dl_bp_{bp['id']}",
+                    )
+                with b:
+                    if is_admin and st.button("🗑️", key=f"del_bp_{bp['id']}"):
+                        ex("DELETE FROM lecture_bps WHERE id=?", (bp["id"],))
+                        st.rerun()
+            if bp["is_image"] and is_admin and st.button("🗑️ Delete Wallpaper", key=f"del_bp_img_{bp['id']}"):
+                ex("DELETE FROM lecture_bps WHERE id=?", (bp["id"],))
+                st.rerun()
 
 # -------------------------------------------------------- CLASS REGISTER
 elif page == "👥 Class Register":
@@ -794,7 +900,7 @@ elif page == "🔔 Notifications":
                 formatted_time = n['date'].strftime('%Y-%m-%d %I:%M %p')
                 st.caption(f"Received on {formatted_time}")
 
-# -------------------------------------------------------------- LIVE CHAT (POINT 2 UPGRADE + EAT TIME FIX)
+# -------------------------------------------------------------- LIVE CHAT
 elif page == "⚡ Live Chat":
     st.title("⚡ Live Chat Room")
     st.write("Chat with the class (AM) or send private messages (PM).")
