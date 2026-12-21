@@ -133,6 +133,21 @@ if dark_mode:
             border: 1px solid #30363D !important;
         }
 
+        /* --- FIX: Info Alert Boxes in Dark Mode --- */
+        [data-testid="stAlert"] {
+            background-color: #161B22 !important;
+            border: 1px solid #30363D !important;
+            border-radius: 10px !important;
+        }
+        [data-testid="stAlert"] *,
+        [data-testid="stAlert"] p,
+        [data-testid="stAlert"] span,
+        [data-testid="stAlert"] div,
+        [data-testid="stAlert"] svg {
+            color: #93C5FD !important;
+            fill: #93C5FD !important;
+        }
+
         /* --- Custom identity badges --- */
         .user-badge-dark {
             background-color: #161B22;
