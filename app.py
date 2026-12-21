@@ -286,6 +286,95 @@ def format_eat_time(dt_val):
     return dt_val.strftime("%I:%M %p").lstrip("0")
 
 
+# --- TIMETABLE DATA & POINT 4: 1-HOUR PRE-LECTURE ALARM ---
+TIMETABLE = {
+    "Monday": [],
+    "Tuesday": [
+        ("7:00am - 10:00am", "STA 2243", "Fundamentals of Computer Interactive Stats", "LAB 1", 7, 0),
+        ("10:00am - 1:00pm", "SPM 2302", "Linear Algebra II", "JSM 105", 10, 0),
+    ],
+    "Wednesday": [
+        ("10:00am - 1:00pm", "SPM 2321", "Numerical Analysis I", "JSM 001", 10, 0),
+        ("1:00pm - 4:00pm", "STA 2344", "Intro to Epidemiological Methods", "LH 19", 13, 0),
+        ("4:00pm - 7:00pm", "STA 2342", "Calculus for Statistics III", "-", 16, 0),
+    ],
+    "Thursday": [],
+    "Friday": [
+        ("10:00am - 1:00pm", "STA 2240", "Probability and Statistics II", "JSM 101", 10, 0),
+    ],
+}
+
+
+def check_upcoming_lecture_alarm():
+    """Check if any lecture starts within the next 60 minutes (1 hour) in EAT."""
+    now = datetime.now(EAT)
+    today_name = now.strftime("%A")
+    slots = TIMETABLE.get(today_name, [])
+    for time_str, code, name, venue, start_h, start_m in slots:
+        start_dt = now.replace(hour=start_h, minute=start_m, second=0, microsecond=0)
+        diff = start_dt - now
+        if timedelta(0) < diff <= timedelta(hours=1):
+            mins, secs = divmod(int(diff.total_seconds()), 60)
+            return {
+                "code": code,
+                "name": name,
+                "venue": venue,
+                "time_str": time_str,
+                "mins": mins,
+                "secs": secs,
+                "start_h": start_h,
+                "start_m": start_m,
+            }
+    return None
+
+
+def render_alarm_banner():
+    """Show the 1-hour pre-lecture countdown banner + browser alarm button."""
+    alarm = check_upcoming_lecture_alarm()
+    if not alarm:
+        return
+    venue_txt = alarm["venue"] if alarm["venue"] != "-" else "Venue TBC"
+    st.markdown(f"""
+    <div style='background: linear-gradient(135deg, #b91c1c 0%, #ef4444 100%);
+                padding: 16px; border-radius: 14px; color: white; text-align: center;
+                margin-bottom: 18px; border: 2px solid #fecaca;'>
+        <h3>🚨 LECTURE STARTS IN {alarm['mins']} MIN {alarm['secs']} SEC!</h3>
+        <p style='font-size: 17px; margin: 4px 0;'>
+            <b>{alarm['code']}</b> · {alarm['name']} <br>
+            🕒 {alarm['time_str']} &nbsp;|&nbsp; 📍 {venue_txt}
+        </p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.components.v1.html("""
+    <button onclick="playAlarm()" style="
+        width: 100%; padding: 12px; background: #dc2626; color: white;
+        border: none; border-radius: 10px; font-weight: 700; font-size: 16px;
+        cursor: pointer; margin-bottom: 15px;">
+        🔔 CLICK TO SOUND AUTO-ALARM
+    </button>
+    <script>
+    function playAlarm() {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        let count = 0;
+        const interval = setInterval(() => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.value = 880;
+            gain.gain.value = 0.3;
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            osc.stop(ctx.currentTime + 0.25);
+            count++;
+            if (count >= 6) clearInterval(interval);
+        }, 350);
+    }
+    </script>
+    """, height=60)
+
+
 # --------------------------------------------------- 4. SESSION + SIDEBAR
 for key, default in [("is_admin", False), ("student", None), ("page", "🏠 Home"),
                      ("admin_fails", 0), ("admin_locked_until", 0.0), ("pin_fails", 0)]:
@@ -313,7 +402,6 @@ PAGES = [
 ]
 
 with st.sidebar:
-    # Dynamic title color so it is visible in both Light and Dark mode
     title_color = "#FAFAFA" if dark_mode else "#1E293B"
     st.markdown(
         f"<h1 style='text-align: center; color:{title_color};'>✨ Stats Hub ✨</h1>",
@@ -401,6 +489,10 @@ with st.sidebar:
 page = st.session_state.page
 is_admin = st.session_state.is_admin
 
+# --- Render 1-hour pre-lecture alarm on Home & Timetable ---
+if page in ("🏠 Home", "📅 Timetable"):
+    render_alarm_banner()
+
 # ------------------------------------------------------------------ HOME
 if page == "🏠 Home":
     st.markdown("<h1 style='text-align: center;'>Welcome to the Kirinyaga Stats Hub! 📊</h1>", unsafe_allow_html=True)
@@ -472,22 +564,6 @@ elif page == "📅 Timetable":
     st.title("📅 Class Timetable")
     st.write("**Stage: Y2.S1 (August - December 2026/2027)**")
 
-    TIMETABLE = {
-        "Monday": [],
-        "Tuesday": [
-            ("7:00am - 10:00am", "STA 2243", "Fundamentals of Computer Interactive Stats", "LAB 1"),
-            ("10:00am - 1:00pm", "SPM 2302", "Linear Algebra II", "JSM 105"),
-        ],
-        "Wednesday": [
-            ("10:00am - 1:00pm", "SPM 2321", "Numerical Analysis I", "JSM 001"),
-            ("1:00pm - 4:00pm", "STA 2344", "Intro to Epidemiological Methods", "LH 19"),
-            ("4:00pm - 7:00pm", "STA 2342", "Calculus for Statistics III", "-"),
-        ],
-        "Thursday": [],
-        "Friday": [
-            ("10:00am - 1:00pm", "STA 2240", "Probability and Statistics II", "JSM 101"),
-        ],
-    }
     today = datetime.now(EAT).strftime("%A")
 
     for day, slots in TIMETABLE.items():
@@ -496,7 +572,8 @@ elif page == "📅 Timetable":
         parts = [f"<div class='{cls}'><div class='tt-day'>{day}{badge}</div>"]
         if not slots:
             parts.append("<div class='tt-off'>No lectures 😴</div>")
-        for time_str, code, name, venue in slots:
+        for slot in slots:
+            time_str, code, name, venue = slot[0], slot[1], slot[2], slot[3]
             venue_txt = venue if venue != "-" else "Venue to be confirmed"
             parts.append(
                 f"<div class='tt-slot'><div class='tt-time'>{time_str}</div>"
@@ -921,7 +998,7 @@ elif page == "🔔 Notifications":
                 formatted_time = n['date'].strftime('%Y-%m-%d %I:%M %p')
                 st.caption(f"Received on {formatted_time}")
 
-# -------------------------------------------------------------- LIVE CHAT
+# -------------------------------------------------------------- LIVE CHAT (POINT 5: RESTRICTED FOR STUDENTS)
 elif page == "⚡ Live Chat":
     st.title("⚡ Live Chat Room")
     st.write("Chat with the class (AM) or send private messages (PM).")
@@ -950,7 +1027,7 @@ elif page == "⚡ Live Chat":
 
         show_messages()
 
-        if me:
+        if is_admin:
             with st.form("send_chat", clear_on_submit=True):
                 msg = st.text_input("Message to everyone", placeholder="Type a message...")
                 if st.form_submit_button("Send 🚀"):
@@ -961,58 +1038,59 @@ elif page == "⚡ Live Chat":
                     else:
                         st.warning("Type a message first.")
         else:
-            st.info("Sign in from the sidebar to join the class chat.")
+            st.info("🔒 Students can chat on the **Class Forum**, **Study Groups**, or **Confessions** — Live Chat is read-only / Admin only.")
 
     # ---------------- PM: PRIVATE MESSAGES ----------------
     with tab_pm:
         st.subheader("🔒 Private Messages (PM)")
-        if not me:
-            st.info("Sign in from the sidebar to send and view private messages.")
+        if not is_admin:
+            st.info("🔒 Private Messages (PM) are restricted to Admin. Students can interact on the **Class Forum**, **Study Groups**, and **Confessions**.")
         else:
-            students = q("SELECT name, reg_number FROM students WHERE reg_number != ? ORDER BY name", (me["reg"],))
+            students = q("SELECT name, reg_number FROM students ORDER BY name")
             if not students:
-                st.info("No other students registered yet.")
+                st.info("No students registered yet.")
             else:
-                options = [f"{s['name']} ({s['reg_number']})" for s in students]
+                options = ["Select a student..."] + [f"{s['name']} ({s['reg_number']})" for s in students]
                 choice = st.selectbox("Message who?", options, key="pm_recipient")
-                idx = options.index(choice)
-                target_name = students[idx]["name"]
-                target_reg = students[idx]["reg_number"]
+                if choice != "Select a student...":
+                    idx = options.index(choice) - 1
+                    target_name = students[idx]["name"]
+                    target_reg = students[idx]["reg_number"]
 
-                pm_rows = q(
-                    "SELECT sender_name, sender_reg, receiver_name, receiver_reg, message, date "
-                    "FROM private_messages "
-                    "WHERE (sender_reg = ? AND receiver_reg = ?) "
-                    "   OR (sender_reg = ? AND receiver_reg = ?) "
-                    "ORDER BY id ASC",
-                    (me["reg"], target_reg, target_reg, me["reg"]),
-                )
-                if not pm_rows:
-                    st.info("No private messages with this student yet. Start the conversation 👇")
-                for pm in pm_rows:
-                    mine = pm["sender_reg"] == me["reg"]
-                    who = "🟢 You" if mine else f"🔵 {safe(pm['sender_name'])}"
-                    st.markdown(
-                        f"<div class='reply-text'><b>{who}</b>: {safe(pm['message'])}"
-                        f"<div class='meta'>{format_eat_time(pm['date'])}</div></div>",
-                        unsafe_allow_html=True,
+                    pm_rows = q(
+                        "SELECT sender_name, sender_reg, receiver_name, receiver_reg, message, date "
+                        "FROM private_messages "
+                        "WHERE (sender_reg = ? AND receiver_reg = ?) "
+                        "   OR (sender_reg = ? AND receiver_reg = ?) "
+                        "ORDER BY id ASC",
+                        (me["reg"], target_reg, target_reg, me["reg"]),
                     )
+                    if not pm_rows:
+                        st.info("No private messages with this student yet.")
+                    for pm in pm_rows:
+                        mine = pm["sender_reg"] == me["reg"]
+                        who = "🟢 You" if mine else f"🔵 {safe(pm['sender_name'])}"
+                        st.markdown(
+                            f"<div class='reply-text'><b>{who}</b>: {safe(pm['message'])}"
+                            f"<div class='meta'>{format_eat_time(pm['date'])}</div></div>",
+                            unsafe_allow_html=True,
+                        )
 
-                with st.form("send_pm", clear_on_submit=True):
-                    pm_text = st.text_input("Private message", placeholder=f"Message {target_name} privately...")
-                    if st.form_submit_button("Send PM 🔒"):
-                        if pm_text.strip():
-                            ex(
-                                "INSERT INTO private_messages (sender_name, sender_reg, receiver_name, receiver_reg, message, date) "
-                                "VALUES (?,?,?,?,?,?)",
-                                (me["name"], me["reg"], target_name, target_reg, pm_text.strip()[:500], datetime.now(EAT)),
-                            )
-                            notif_msg = f"{me['name']} sent you a private message."
-                            ex("INSERT INTO notifications (user_reg, message, date) VALUES (?, ?, ?)",
-                               (target_reg, notif_msg, datetime.now(EAT)))
-                            st.rerun()
-                        else:
-                            st.warning("Type a message first.")
+                    with st.form("send_pm", clear_on_submit=True):
+                        pm_text = st.text_input("Private message", placeholder=f"Message {target_name} privately...")
+                        if st.form_submit_button("Send PM 🔒"):
+                            if pm_text.strip():
+                                ex(
+                                    "INSERT INTO private_messages (sender_name, sender_reg, receiver_name, receiver_reg, message, date) "
+                                    "VALUES (?,?,?,?,?,?)",
+                                    (me["name"], me["reg"], target_name, target_reg, pm_text.strip()[:500], datetime.now(EAT)),
+                                )
+                                notif_msg = f"{me['name']} sent you a private message."
+                                ex("INSERT INTO notifications (user_reg, message, date) VALUES (?, ?, ?)",
+                                   (target_reg, notif_msg, datetime.now(EAT)))
+                                st.rerun()
+                            else:
+                                st.warning("Type a message first.")
 
 # ------------------------------------------------------- STUDENT DASHBOARD
 elif page == "🎓 My Dashboard":
