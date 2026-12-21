@@ -19,8 +19,8 @@ st.set_page_config(page_title="Kirinyaga Stats Hub", page_icon="✨",
 
 EAT = timezone(timedelta(hours=3))  # Kenya time, no daylight saving
 MAX_UPLOAD_MB = 15
-PIN_ITERATIONS = 600_000  # Upgrade #8: stronger PBKDF2
-POST_COOLDOWN_SEC = 5     # Upgrade #5: anti-spam cooldown
+PIN_ITERATIONS = 600_000
+POST_COOLDOWN_SEC = 5
 
 # --- Theme State ---
 if "dark_mode" not in st.session_state:
@@ -110,11 +110,53 @@ if dark_mode:
             color: #FAFAFA !important;
             border: 1px solid #30363D !important;
         }
+
+        /* --- DARK MODE ALERTS (Info / Success / Warning / Error) --- */
         [data-testid="stAlert"] {
-            background-color: #161B22 !important;
-            border: 1px solid #30363D !important;
             border-radius: 10px !important;
+            border-width: 1px !important;
+            border-style: solid !important;
         }
+        /* Info */
+        [data-testid="stAlert"]:has(svg[title="Info"]),
+        [data-testid="stAlert"][kind="info"] {
+            background-color: #161B22 !important;
+            border-color: #30363D !important;
+        }
+        /* Success */
+        [data-testid="stAlert"]:has(svg[title="Success"]),
+        [data-testid="stAlert"][kind="success"] {
+            background-color: #0F2419 !important;
+            border-color: #166534 !important;
+        }
+        [data-testid="stAlert"]:has(svg[title="Success"]) *,
+        [data-testid="stAlert"][kind="success"] * {
+            color: #86EFAC !important;
+            fill: #86EFAC !important;
+        }
+        /* Warning */
+        [data-testid="stAlert"]:has(svg[title="Warning"]),
+        [data-testid="stAlert"][kind="warning"] {
+            background-color: #2D2305 !important;
+            border-color: #854D0E !important;
+        }
+        [data-testid="stAlert"]:has(svg[title="Warning"]) *,
+        [data-testid="stAlert"][kind="warning"] * {
+            color: #FDE68A !important;
+            fill: #FDE68A !important;
+        }
+        /* Error */
+        [data-testid="stAlert"]:has(svg[title="Error"]),
+        [data-testid="stAlert"][kind="error"] {
+            background-color: #2D1215 !important;
+            border-color: #991B1B !important;
+        }
+        [data-testid="stAlert"]:has(svg[title="Error"]) *,
+        [data-testid="stAlert"][kind="error"] * {
+            color: #FCA5A5 !important;
+            fill: #FCA5A5 !important;
+        }
+        /* Default info text color */
         [data-testid="stAlert"] *,
         [data-testid="stAlert"] p,
         [data-testid="stAlert"] span,
@@ -123,6 +165,7 @@ if dark_mode:
             color: #93C5FD !important;
             fill: #93C5FD !important;
         }
+
         .user-badge-dark {
             background-color: #161B22;
             color: #FAFAFA !important;
@@ -235,7 +278,6 @@ def init_db():
             cur.execute("CREATE TABLE IF NOT EXISTS lecture_bps (id SERIAL PRIMARY KEY, unit_code TEXT, title TEXT, file_name TEXT, file_data BYTEA, is_image BOOLEAN DEFAULT FALSE, uploader TEXT, uploaded_at TEXT)")
             cur.execute("CREATE TABLE IF NOT EXISTS attendance (id SERIAL PRIMARY KEY, reg_number TEXT, lecture_code TEXT, date TEXT, UNIQUE(reg_number, lecture_code, date))")
             cur.execute("CREATE TABLE IF NOT EXISTS saved_resources (id SERIAL PRIMARY KEY, user_reg TEXT, resource_type TEXT, resource_id INTEGER, saved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE(user_reg, resource_type, resource_id))")
-            # Upgrade #7: Indexes for performance
             cur.execute("CREATE INDEX IF NOT EXISTS idx_students_reg ON students(reg_number)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_questions_reg ON questions(reg_number)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_replies_qid ON replies(question_id)")
@@ -260,13 +302,12 @@ def hash_pin(pin, salt_hex, iterations=PIN_ITERATIONS):
 
 
 def verify_pin(pin, salt_hex, stored_hash):
-    """Try new 600k iterations, fall back to old 100k iterations for existing accounts."""
     new_hash = hash_pin(pin, salt_hex, PIN_ITERATIONS)
     if hmac.compare_digest(new_hash, stored_hash):
-        return True, True  # valid, needs_upgrade=False
+        return True, False
     old_hash = hash_pin(pin, salt_hex, 100_000)
     if hmac.compare_digest(old_hash, stored_hash):
-        return True, False  # valid, needs_upgrade=True
+        return True, True
     return False, False
 
 
@@ -312,7 +353,6 @@ def format_eat_time(dt_val):
 
 
 def check_cooldown():
-    """Upgrade #5: prevent rapid-fire posts."""
     last = st.session_state.get("last_post_ts", 0)
     if time.time() - last < POST_COOLDOWN_SEC:
         remaining = int(POST_COOLDOWN_SEC - (time.time() - last))
@@ -323,7 +363,6 @@ def check_cooldown():
 
 
 def render_pdf_preview(file_bytes, file_name):
-    """Upgrade #2: inline PDF preview."""
     if file_name.lower().endswith(".pdf"):
         b64 = base64.b64encode(file_bytes).decode("utf-8")
         pdf_display = f'<iframe src="data:application/pdf;base64,{b64}" width="100%" height="500" style="border:1px solid #444; border-radius:8px;" type="application/pdf"></iframe>'
@@ -377,7 +416,6 @@ def render_alarm_banner():
     """, height=60)
 
 
-# --- TIMETABLE DATA & 1-HOUR PRE-LECTURE ALARM ---
 TIMETABLE = {
     "Monday": [],
     "Tuesday": [
@@ -405,17 +443,14 @@ def check_upcoming_lecture_alarm():
         diff = start_dt - now
         if timedelta(0) < diff <= timedelta(hours=1):
             mins, secs = divmod(int(diff.total_seconds()), 60)
-            return {
-                "code": code, "name": name, "venue": venue,
-                "time_str": time_str, "mins": mins, "secs": secs,
-            }
+            return {"code": code, "name": name, "venue": venue, "time_str": time_str, "mins": mins, "secs": secs}
     return None
 
 
 # --------------------------------------------------- 4. SESSION + SIDEBAR
 for key, default in [("is_admin", False), ("student", None), ("page", "🏠 Home"),
                      ("admin_fails", 0), ("admin_locked_until", 0.0), ("pin_fails", 0),
-                     ("last_post_ts", 0.0)]:
+                     ("last_post_ts", 0.0), ("search_term", "")]:
     if key not in st.session_state:
         st.session_state[key] = default
 
@@ -442,7 +477,6 @@ with st.sidebar:
     title_color = "#FAFAFA" if dark_mode else "#1E293B"
     st.markdown(f"<h1 style='text-align: center; color:{title_color};'>✨ Stats Hub ✨</h1>", unsafe_allow_html=True)
 
-    # Upgrade #4: Global Search in sidebar
     st.markdown("---")
     st.caption("🔍 **Quick Search**")
     global_search = st.text_input("Search everything", placeholder="STA 2240, CAT, notes...", key="global_search", label_visibility="collapsed")
@@ -529,7 +563,6 @@ with st.sidebar:
 page = st.session_state.page
 is_admin = st.session_state.is_admin
 
-# --- Render 1-hour pre-lecture alarm on Home & Timetable ---
 if page in ("🏠 Home", "📅 Timetable"):
     render_alarm_banner()
 
@@ -582,26 +615,44 @@ if page == "🏠 Home":
 elif page == "🔍 Search Results":
     term = st.session_state.get("search_term", "")
     st.title(f"🔍 Search results for: **{term}**")
+    if not term.strip():
+        st.info("Type something in the Quick Search box on the sidebar.")
+        st.stop()
     like = f"%{term}%"
 
     st.subheader("📌 Notices")
-    for n in q("SELECT message, posted_at FROM notices WHERE message LIKE ? ORDER BY id DESC LIMIT 10", (like,)):
+    res = q("SELECT message, posted_at FROM notices WHERE message LIKE ? ORDER BY id DESC LIMIT 10", (like,))
+    if not res:
+        st.caption("No matching notices.")
+    for n in res:
         st.success(n["message"]); st.caption(n["posted_at"])
 
     st.subheader("📚 Resource Vault")
-    for r in q("SELECT id, unit_code, title, uploader FROM resources WHERE unit_code LIKE ? OR title LIKE ? ORDER BY id DESC LIMIT 10", (like, like)):
+    res = q("SELECT id, unit_code, title, uploader FROM resources WHERE unit_code LIKE ? OR title LIKE ? ORDER BY id DESC LIMIT 10", (like, like))
+    if not res:
+        st.caption("No matching resources.")
+    for r in res:
         st.markdown(f"- **{r['unit_code']}** · {r['title']} (by {r['uploader'] or 'Unknown'})")
 
     st.subheader("📄 Lectures / BPs")
-    for bp in q("SELECT id, unit_code, title, uploader, uploaded_at FROM lecture_bps WHERE unit_code LIKE ? OR title LIKE ? ORDER BY id DESC LIMIT 10", (like, like)):
+    res = q("SELECT id, unit_code, title, uploader, uploaded_at FROM lecture_bps WHERE unit_code LIKE ? OR title LIKE ? ORDER BY id DESC LIMIT 10", (like, like))
+    if not res:
+        st.caption("No matching lectures/BPs.")
+    for bp in res:
         st.markdown(f"- **{bp['unit_code']}** · {bp['title']} (by {bp['uploader'] or 'Unknown'})")
 
     st.subheader("💬 Class Forum")
-    for qu in q("SELECT name, question, date FROM questions WHERE question LIKE ? OR name LIKE ? ORDER BY id DESC LIMIT 10", (like, like)):
+    res = q("SELECT name, question, date FROM questions WHERE question LIKE ? OR name LIKE ? ORDER BY id DESC LIMIT 10", (like, like))
+    if not res:
+        st.caption("No matching forum questions.")
+    for qu in res:
         st.markdown(f"- **{qu['name']}** asked: {qu['question']}")
 
     st.subheader("📖 Study Groups")
-    for g in q("SELECT unit_code, meeting_spot, description FROM study_groups WHERE unit_code LIKE ? OR description LIKE ? ORDER BY id DESC LIMIT 10", (like, like)):
+    res = q("SELECT unit_code, meeting_spot, description FROM study_groups WHERE unit_code LIKE ? OR description LIKE ? ORDER BY id DESC LIMIT 10", (like, like))
+    if not res:
+        st.caption("No matching study groups.")
+    for g in res:
         st.markdown(f"- **{g['unit_code']}** · {g['meeting_spot']} — {g['description'] or ''}")
 
 # ------------------------------------------------------------- TIMETABLE
@@ -627,7 +678,6 @@ elif page == "📅 Timetable":
         parts.append("</div>")
         st.markdown("".join(parts), unsafe_allow_html=True)
 
-        # Upgrade #3: Attendance quick poll for today's lectures
         if day == today and slots and me:
             st.markdown("#### ✅ Attendance check for today")
             for slot in slots:
@@ -644,7 +694,7 @@ elif page == "📅 Timetable":
                 count = q("SELECT COUNT(*) as c FROM attendance WHERE lecture_code=? AND date=?", (code, today_date))[0]['c']
                 st.caption(f"👥 {count} classmate(s) marked attending {code} today")
 
-# ------------------------------------------------------------- LECTURES (POINT 3 + PDF PREVIEW + BOOKMARK)
+ # ------------------------------------------------------------- LECTURES
 elif page == "📄 Lectures":
     st.title("📄 Lectures — BPs & Wallpapers")
     st.write("Upload permits of **BPs (wallpapers)** and lecture materials shared by the class.")
@@ -807,7 +857,7 @@ elif page == "📌 Notice Board":
             ex("DELETE FROM notices WHERE id=?", (n["id"],))
             st.rerun()
 
-# --------------------------------------------------------- RESOURCE VAULT (PDF PREVIEW + BOOKMARK)
+# --------------------------------------------------------- RESOURCE VAULT
 elif page == "📚 Resource Vault":
     st.title("📚 Resource Vault")
     st.write("Past papers, notes and modules shared by the class.")
@@ -1038,7 +1088,7 @@ elif page == "🔔 Notifications":
                     st.write(f"⚪ {n['message']}")
                 st.caption(f"Received on {n['date'].strftime('%Y-%m-%d %I:%M %p')}")
 
-# -------------------------------------------------------------- LIVE CHAT (POINT 5 + AUTO-REFRESH + COOLDOWN)
+# -------------------------------------------------------------- LIVE CHAT (POINT 5 REVERTED: WORKS FOR ALL)
 elif page == "⚡ Live Chat":
     st.title("⚡ Live Chat Room")
     st.write("Chat with the class (AM) or send private messages (PM).")
@@ -1050,7 +1100,6 @@ elif page == "⚡ Live Chat":
 
     with tab_am:
         st.subheader("📢 All Members Chat (AM)")
-        # Upgrade #10: auto-refresh with st.fragment if supported
         try:
             @st.fragment(run_every="5s")
             def show_messages():
@@ -1074,7 +1123,7 @@ elif page == "⚡ Live Chat":
                     unsafe_allow_html=True)
             st.caption("🔄 Refresh to see new messages.")
 
-        if is_admin:
+        if me:
             with st.form("send_chat", clear_on_submit=True):
                 msg = st.text_input("Message to everyone", placeholder="Type a message...")
                 if st.form_submit_button("Send 🚀"):
@@ -1084,55 +1133,65 @@ elif page == "⚡ Live Chat":
                         st.rerun()
                     elif not msg.strip():
                         st.warning("Type a message first.")
+        elif is_admin:
+            with st.form("send_chat_admin", clear_on_submit=True):
+                msg = st.text_input("Message to everyone (Admin)", placeholder="Type a message...")
+                if st.form_submit_button("Send 🚀"):
+                    if msg.strip() and check_cooldown():
+                        ex("INSERT INTO chat (name, reg_number, message, date) VALUES (?,?,?,?)",
+                           ("ADMIN", "ADMIN", msg.strip()[:500], datetime.now(EAT)))
+                        st.rerun()
+                    elif not msg.strip():
+                        st.warning("Type a message first.")
         else:
-            st.info("🔒 Students can chat on the **Class Forum**, **Study Groups**, or **Confessions** — Live Chat is read-only / Admin only.")
+            st.info("Sign in from the sidebar to join the class chat.")
 
     with tab_pm:
         st.subheader("🔒 Private Messages (PM)")
-        if not is_admin:
-            st.info("🔒 Private Messages (PM) are restricted to Admin. Students can interact on the **Class Forum**, **Study Groups**, and **Confessions**.")
+        if not me and not is_admin:
+            st.info("Sign in from the sidebar to send and view private messages.")
         else:
-            students = q("SELECT name, reg_number FROM students ORDER BY name")
+            sender = me if me else {"name": "Admin", "reg": "ADMIN"}
+            students = q("SELECT name, reg_number FROM students WHERE reg_number != ? ORDER BY name", (sender["reg"],))
             if not students:
-                st.info("No students registered yet.")
+                st.info("No other students registered yet.")
             else:
-                options = ["Select a student..."] + [f"{s['name']} ({s['reg_number']})" for s in students]
+                options = [f"{s['name']} ({s['reg_number']})" for s in students]
                 choice = st.selectbox("Message who?", options, key="pm_recipient")
-                if choice != "Select a student...":
-                    idx = options.index(choice) - 1
-                    target_name = students[idx]["name"]
-                    target_reg = students[idx]["reg_number"]
-                    pm_rows = q(
-                        "SELECT sender_name, sender_reg, receiver_name, receiver_reg, message, date "
-                        "FROM private_messages "
-                        "WHERE (sender_reg = ? AND receiver_reg = ?) OR (sender_reg = ? AND receiver_reg = ?) "
-                        "ORDER BY id ASC",
-                        (me["reg"], target_reg, target_reg, me["reg"]),
+                idx = options.index(choice)
+                target_name = students[idx]["name"]
+                target_reg = students[idx]["reg_number"]
+                pm_rows = q(
+                    "SELECT sender_name, sender_reg, receiver_name, receiver_reg, message, date "
+                    "FROM private_messages "
+                    "WHERE (sender_reg = ? AND receiver_reg = ?) OR (sender_reg = ? AND receiver_reg = ?) "
+                    "ORDER BY id ASC",
+                    (sender["reg"], target_reg, target_reg, sender["reg"]),
+                )
+                if not pm_rows:
+                    st.info("No private messages with this student yet. Start the conversation 👇")
+                for pm in pm_rows:
+                    mine = pm["sender_reg"] == sender["reg"]
+                    who = "🟢 You" if mine else f"🔵 {safe(pm['sender_name'])}"
+                    st.markdown(
+                        f"<div class='reply-text'><b>{who}</b>: {safe(pm['message'])}"
+                        f"<div class='meta'>{format_eat_time(pm['date'])}</div></div>",
+                        unsafe_allow_html=True,
                     )
-                    if not pm_rows:
-                        st.info("No private messages with this student yet.")
-                    for pm in pm_rows:
-                        mine = pm["sender_reg"] == me["reg"]
-                        who = "🟢 You" if mine else f"🔵 {safe(pm['sender_name'])}"
-                        st.markdown(
-                            f"<div class='reply-text'><b>{who}</b>: {safe(pm['message'])}"
-                            f"<div class='meta'>{format_eat_time(pm['date'])}</div></div>",
-                            unsafe_allow_html=True,
-                        )
-                    with st.form("send_pm", clear_on_submit=True):
-                        pm_text = st.text_input("Private message", placeholder=f"Message {target_name} privately...")
-                        if st.form_submit_button("Send PM 🔒"):
-                            if pm_text.strip() and check_cooldown():
-                                ex("INSERT INTO private_messages (sender_name, sender_reg, receiver_name, receiver_reg, message, date) VALUES (?,?,?,?,?,?)",
-                                   (me["name"], me["reg"], target_name, target_reg, pm_text.strip()[:500], datetime.now(EAT)))
-                                notif_msg = f"{me['name']} sent you a private message."
-                                ex("INSERT INTO notifications (user_reg, message, date) VALUES (?, ?, ?)",
-                                   (target_reg, notif_msg, datetime.now(EAT)))
-                                st.rerun()
-                            elif not pm_text.strip():
-                                st.warning("Type a message first.")
+                with st.form("send_pm", clear_on_submit=True):
+                    pm_text = st.text_input("Private message", placeholder=f"Message {target_name} privately...")
+                    if st.form_submit_button("Send PM 🔒"):
+                        if pm_text.strip() and check_cooldown():
+                            ex("INSERT INTO private_messages (sender_name, sender_reg, receiver_name, receiver_reg, message, date) VALUES (?,?,?,?,?,?)",
+                               (sender["name"], sender["reg"], target_name, target_reg, pm_text.strip()[:500], datetime.now(EAT)))
+                            notif_msg = f"{sender['name']} sent you a private message."
+                            ex("INSERT INTO notifications (user_reg, message, date) VALUES (?, ?, ?)",
+                               (target_reg, notif_msg, datetime.now(EAT)))
+                            st.rerun()
+                        elif not pm_text.strip():
+                            st.warning("Type a message first.")
 
-# ------------------------------------------------------- STUDENT DASHBOARD (SAVED RESOURCES)
+# ------------------------------------------------------- STUDENT DASHBOARD
 elif page == "🎓 My Dashboard":
     if not me:
         st.warning("Please sign in from the sidebar to view your dashboard.")
@@ -1182,7 +1241,7 @@ elif page == "🎓 My Dashboard":
             if item:
                 st.markdown(f"- 📄 **{item[0]['unit_code']}** · {item[0]['title']} *(Lectures / BPs)*")
 
-# ------------------------------------------------------- ADMIN ANALYTICS (BROADCAST + CSV EXPORT)
+# ------------------------------------------------------- ADMIN ANALYTICS
 elif page == "📊 Admin Analytics":
     if not is_admin:
         st.error("⛔ Access Denied. You must be an Admin to view this page.")
@@ -1208,7 +1267,7 @@ elif page == "📊 Admin Analytics":
     col6.metric("Total Chat Messages", total_messages)
 
     st.divider()
-    st.subheader("📣 Upgrade #1: Broadcast a Notification")
+    st.subheader("📣 Broadcast a Notification")
     with st.form("broadcast_form", clear_on_submit=True):
         target = st.text_input("Target reg number (blank = send to ALL students)")
         broadcast_msg = st.text_area("Broadcast message", placeholder="CAT 1 for STA 2240 is on Friday at 10am in JSM 101")
@@ -1229,22 +1288,22 @@ elif page == "📊 Admin Analytics":
                 st.rerun()
 
     st.divider()
-    st.subheader("📥 Upgrade #9: Export Data as CSV")
-    exp1, exp2, exp3, exp4, exp5 = st.columns(5)
-    tables = {
-        "Students": ("students", ["id", "name", "reg_number"]),
-        "Questions": ("questions", ["id", "name", "question", "reg_number", "date"]),
-        "Replies": ("replies", ["id", "question_id", "reply_name", "reply", "reg_number", "date"]),
-        "Notices": ("notices", ["id", "message", "posted_at"]),
-        "Study Groups": ("study_groups", ["id", "unit_code", "creator_name", "creator_reg", "meeting_spot", "description", "date"]),
-    }
-    for col, (label, (tbl, cols)) in zip([exp1, exp2, exp3, exp4, exp5], tables.items()):
+    st.subheader("📥 Export Data as CSV")
+    csv_exports = [
+        ("Students", "students", ["id", "name", "reg_number"]),
+        ("Questions", "questions", ["id", "name", "question", "reg_number", "date"]),
+        ("Replies", "replies", ["id", "question_id", "reply_name", "reply", "reg_number", "date"]),
+        ("Notices", "notices", ["id", "message", "posted_at"]),
+        ("Study Groups", "study_groups", ["id", "unit_code", "creator_name", "creator_reg", "meeting_spot", "description", "date"]),
+    ]
+    cols_csv = st.columns(len(csv_exports))
+    for col, (label, tbl, cols) in zip(cols_csv, csv_exports):
         rows = q(f"SELECT {', '.join(cols)} FROM {tbl} ORDER BY id DESC")
         buf = io.StringIO()
-        writer = csv.DictWriter(buf, fieldnames=cols)
-        writer.writeheader()
+        writer = csv.writer(buf)
+        writer.writerow(cols)
         for row in rows:
-            writer.writerow({k: str(row.get(k, "")) for k in cols})
+            writer.writerow([row.get(c, "") for c in cols])
         col.download_button(
             f"⬇️ {label}.csv",
             data=buf.getvalue().encode("utf-8"),
