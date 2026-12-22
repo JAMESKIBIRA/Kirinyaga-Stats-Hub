@@ -171,6 +171,21 @@ if dark_mode:
             font-weight: 600;
             font-size: 15px;
         }
+        .pm-notif-card {
+            background: #1E293B;
+            border-left: 5px solid #4A90E2;
+            border-radius: 12px;
+            padding: 14px 16px;
+            margin-bottom: 10px;
+        }
+        .pm-notif-msg {
+            background: #0F172A;
+            color: #FAFAFA !important;
+            padding: 10px 14px;
+            border-radius: 8px;
+            margin-top: 8px;
+            font-size: 15px;
+        }
     </style>
     """, unsafe_allow_html=True)
 else:
@@ -203,6 +218,22 @@ else:
             margin-bottom: 8px;
             font-weight: 600;
             font-size: 15px;
+        }
+        .pm-notif-card {
+            background: #f0f7ff;
+            border-left: 5px solid #4A90E2;
+            border-radius: 12px;
+            padding: 14px 16px;
+            margin-bottom: 10px;
+        }
+        .pm-notif-msg {
+            background: #ffffff;
+            color: #1e293b !important;
+            padding: 10px 14px;
+            border-radius: 8px;
+            margin-top: 8px;
+            font-size: 15px;
+            border: 1px solid #dbeafe;
         }
     </style>
     """, unsafe_allow_html=True)
@@ -689,7 +720,7 @@ elif page == "📅 Timetable":
                 count = q("SELECT COUNT(*) as c FROM attendance WHERE lecture_code=? AND date=?", (code, today_date))[0]['c']
                 st.caption(f"👥 {count} classmate(s) marked attending {code} today")
 
-# ------------------------------------------------------------- LECTURES (FIXED ADMIN DELETE FOR WALLPAPERS)
+# ------------------------------------------------------------- LECTURES
 elif page == "📄 Lectures":
     st.title("📄 Lectures — BPs & Wallpapers")
     st.write("Upload permits of **BPs (wallpapers)** and lecture materials shared by the class.")
@@ -1071,13 +1102,14 @@ elif page == "🕵️ Confessions":
                 ex("DELETE FROM confessions WHERE id=?", (c['id'],))
                 st.rerun()
 
-# ------------------------------------------------------- NOTIFICATIONS
+# ------------------------------------------------------- NOTIFICATIONS (SHOWS FULL PM MESSAGE)
 elif page == "🔔 Notifications":
     st.title("🔔 Notifications")
-    st.write("Your recent activity alerts.")
+    st.write("Your recent activity alerts and private messages.")
     if not me:
         st.warning("Please sign in to view your notifications.")
         st.stop()
+
     my_notifs = q("SELECT id, message, date, is_read FROM notifications WHERE user_reg = ? ORDER BY id DESC", (me['reg'],))
     if not my_notifs:
         st.info("You have no notifications yet.")
@@ -1085,13 +1117,35 @@ elif page == "🔔 Notifications":
         if st.button("Mark all as read ✅"):
             ex("UPDATE notifications SET is_read = TRUE WHERE user_reg = ?", (me['reg'],))
             st.rerun()
+
         for n in my_notifs:
-            with st.container(border=True):
-                if not n['is_read']:
-                    st.markdown(f"🔵 **{n['message']}**")
-                else:
-                    st.write(f"⚪ {n['message']}")
-                st.caption(f"Received on {n['date'].strftime('%Y-%m-%d %I:%M %p')}")
+            msg = n['message'] or ""
+            # If it's a PM notification, fetch and show the actual message text
+            if "sent you a private message" in msg:
+                # Look up the latest matching private message for this user
+                pm = q(
+                    "SELECT sender_name, message, date FROM private_messages "
+                    "WHERE receiver_reg = ? ORDER BY id DESC LIMIT 1",
+                    (me['reg'],),
+                )
+                sender_label = pm[0]['sender_name'] if pm else msg.replace(" sent you a private message.", "")
+                pm_text = pm[0]['message'] if pm else "(Message content unavailable)"
+                pm_time = format_eat_time(pm[0]['date']) if pm else str(n['date'])
+                unread_dot = "🔵" if not n['is_read'] else "⚪"
+                st.markdown(f"""
+                <div class='pm-notif-card'>
+                    <div>{unread_dot} <b>🔒 Private Message from {safe(sender_label)}</b></div>
+                    <div class='pm-notif-msg'>{safe(pm_text)}</div>
+                    <div class='meta'>🕒 {pm_time}</div>
+                </div>
+                """, unsafe_allow_html=True)
+            else:
+                with st.container(border=True):
+                    if not n['is_read']:
+                        st.markdown(f"🔵 **{msg}**")
+                    else:
+                        st.write(f"⚪ {msg}")
+                    st.caption(f"Received on {n['date'].strftime('%Y-%m-%d %I:%M %p')}")
 
 # -------------------------------------------------------------- LIVE CHAT
 elif page == "⚡ Live Chat":
