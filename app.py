@@ -1102,7 +1102,7 @@ elif page == "🕵️ Confessions":
                 ex("DELETE FROM confessions WHERE id=?", (c['id'],))
                 st.rerun()
 
-# ------------------------------------------------------- NOTIFICATIONS (SHOWS FULL PM MESSAGE)
+# ------------------------------------------------------- NOTIFICATIONS (PM REPLY INLINE)
 elif page == "🔔 Notifications":
     st.title("🔔 Notifications")
     st.write("Your recent activity alerts and private messages.")
@@ -1118,27 +1118,51 @@ elif page == "🔔 Notifications":
             ex("UPDATE notifications SET is_read = TRUE WHERE user_reg = ?", (me['reg'],))
             st.rerun()
 
+        # Track PM notifications already shown by id to avoid duplicates when matching
         for n in my_notifs:
             msg = n['message'] or ""
-            # If it's a PM notification, fetch and show the actual message text
             if "sent you a private message" in msg:
-                # Look up the latest matching private message for this user
+                # Find the private message from this sender to me (most recent matching)
                 pm = q(
-                    "SELECT sender_name, message, date FROM private_messages "
+                    "SELECT id, sender_name, sender_reg, message, date FROM private_messages "
                     "WHERE receiver_reg = ? ORDER BY id DESC LIMIT 1",
                     (me['reg'],),
                 )
-                sender_label = pm[0]['sender_name'] if pm else msg.replace(" sent you a private message.", "")
-                pm_text = pm[0]['message'] if pm else "(Message content unavailable)"
-                pm_time = format_eat_time(pm[0]['date']) if pm else str(n['date'])
-                unread_dot = "🔵" if not n['is_read'] else "⚪"
-                st.markdown(f"""
-                <div class='pm-notif-card'>
-                    <div>{unread_dot} <b>🔒 Private Message from {safe(sender_label)}</b></div>
-                    <div class='pm-notif-msg'>{safe(pm_text)}</div>
-                    <div class='meta'>🕒 {pm_time}</div>
-                </div>
-                """, unsafe_allow_html=True)
+                if pm:
+                    sender_name = pm[0]['sender_name']
+                    sender_reg = pm[0]['sender_reg']
+                    pm_text = pm[0]['message']
+                    pm_time = format_eat_time(pm[0]['date'])
+                    unread_dot = "🔵" if not n['is_read'] else "⚪"
+                    st.markdown(f"""
+                    <div class='pm-notif-card'>
+                        <div>{unread_dot} <b>🔒 Private Message from {safe(sender_name)}</b></div>
+                        <div class='pm-notif-msg'>{safe(pm_text)}</div>
+                        <div class='meta'>🕒 {pm_time}</div>
+                    </div>
+                    """, unsafe_allow_html=True)
+
+                    # Inline reply form directly in Notifications
+                    with st.form(f"notif_reply_{n['id']}", clear_on_submit=True):
+                        reply_text = st.text_input("↩️ Reply privately", placeholder=f"Reply to {sender_name}...", key=f"nr_{n['id']}")
+                        if st.form_submit_button("Send Reply 🔒"):
+                            if reply_text.strip() and check_cooldown():
+                                ex(
+                                    "INSERT INTO private_messages (sender_name, sender_reg, receiver_name, receiver_reg, message, date) "
+                                    "VALUES (?,?,?,?,?,?)",
+                                    (me["name"], me["reg"], sender_name, sender_reg, reply_text.strip()[:500], datetime.now(EAT)),
+                                )
+                                notif_msg = f"{me['name']} replied to your private message."
+                                ex("INSERT INTO notifications (user_reg, message, date) VALUES (?, ?, ?)",
+                                   (sender_reg, notif_msg, datetime.now(EAT)))
+                                st.rerun()
+                            elif not reply_text.strip():
+                                st.warning("Write a reply first.")
+                else:
+                    # Fallback if original PM was deleted
+                    with st.container(border=True):
+                        st.write(f"🔵 **{msg}**")
+                        st.caption("Original message no longer available.")
             else:
                 with st.container(border=True):
                     if not n['is_read']:
