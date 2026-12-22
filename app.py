@@ -186,6 +186,13 @@ if dark_mode:
             margin-top: 8px;
             font-size: 15px;
         }
+        .pm-sent-card {
+            background: #1E293B;
+            border-left: 5px solid #10B981;
+            border-radius: 12px;
+            padding: 14px 16px;
+            margin-bottom: 10px;
+        }
     </style>
     """, unsafe_allow_html=True)
 else:
@@ -234,6 +241,13 @@ else:
             margin-top: 8px;
             font-size: 15px;
             border: 1px solid #dbeafe;
+        }
+        .pm-sent-card {
+            background: #ecfdf5;
+            border-left: 5px solid #10B981;
+            border-radius: 12px;
+            padding: 14px 16px;
+            margin-bottom: 10px;
         }
     </style>
     """, unsafe_allow_html=True)
@@ -1102,7 +1116,7 @@ elif page == "🕵️ Confessions":
                 ex("DELETE FROM confessions WHERE id=?", (c['id'],))
                 st.rerun()
 
-# ------------------------------------------------------- NOTIFICATIONS (PM REPLY INLINE)
+# ------------------------------------------------------- NOTIFICATIONS (BOTH SENT & RECEIVED PMs WITH REPLY)
 elif page == "🔔 Notifications":
     st.title("🔔 Notifications")
     st.write("Your recent activity alerts and private messages.")
@@ -1118,51 +1132,117 @@ elif page == "🔔 Notifications":
             ex("UPDATE notifications SET is_read = TRUE WHERE user_reg = ?", (me['reg'],))
             st.rerun()
 
-        # Track PM notifications already shown by id to avoid duplicates when matching
         for n in my_notifs:
             msg = n['message'] or ""
-            if "sent you a private message" in msg:
-                # Find the private message from this sender to me (most recent matching)
-                pm = q(
+            is_pm_notif = ("private message" in msg.lower())
+            if is_pm_notif:
+                # Determine sender/receiver by checking which role this notification is about
+                # Case A: I received a PM from someone (sender != me, receiver == me)
+                pm_received = q(
                     "SELECT id, sender_name, sender_reg, message, date FROM private_messages "
-                    "WHERE receiver_reg = ? ORDER BY id DESC LIMIT 1",
+                    "WHERE receiver_reg = ? ORDER BY id DESC LIMIT 5",
                     (me['reg'],),
                 )
-                if pm:
-                    sender_name = pm[0]['sender_name']
-                    sender_reg = pm[0]['sender_reg']
-                    pm_text = pm[0]['message']
-                    pm_time = format_eat_time(pm[0]['date'])
-                    unread_dot = "🔵" if not n['is_read'] else "⚪"
-                    st.markdown(f"""
-                    <div class='pm-notif-card'>
-                        <div>{unread_dot} <b>🔒 Private Message from {safe(sender_name)}</b></div>
-                        <div class='pm-notif-msg'>{safe(pm_text)}</div>
-                        <div class='meta'>🕒 {pm_time}</div>
-                    </div>
-                    """, unsafe_allow_html=True)
+                # Case B: I sent a PM to someone (sender == me)
+                pm_sent = q(
+                    "SELECT id, receiver_name, receiver_reg, message, date FROM private_messages "
+                    "WHERE sender_reg = ? ORDER BY id DESC LIMIT 5",
+                    (me['reg'],),
+                )
+                # Match by sender name in notification message if present
+                matched_received = None
+                for p in pm_received:
+                    if p['sender_name'] and p['sender_name'] in msg:
+                        matched_received = p
+                        break
+                matched_sent = None
+                for p in pm_sent:
+                    if p['receiver_name'] and p['receiver_name'] in msg:
+                        matched_sent = p
+                        break
 
-                    # Inline reply form directly in Notifications
-                    with st.form(f"notif_reply_{n['id']}", clear_on_submit=True):
-                        reply_text = st.text_input("↩️ Reply privately", placeholder=f"Reply to {sender_name}...", key=f"nr_{n['id']}")
-                        if st.form_submit_button("Send Reply 🔒"):
-                            if reply_text.strip() and check_cooldown():
-                                ex(
-                                    "INSERT INTO private_messages (sender_name, sender_reg, receiver_name, receiver_reg, message, date) "
-                                    "VALUES (?,?,?,?,?,?)",
-                                    (me["name"], me["reg"], sender_name, sender_reg, reply_text.strip()[:500], datetime.now(EAT)),
-                                )
-                                notif_msg = f"{me['name']} replied to your private message."
-                                ex("INSERT INTO notifications (user_reg, message, date) VALUES (?, ?, ?)",
-                                   (sender_reg, notif_msg, datetime.now(EAT)))
-                                st.rerun()
-                            elif not reply_text.strip():
-                                st.warning("Write a reply first.")
+                # Determine whether this notification is "you received" or "you sent"
+                # If "replied to your private message" -> you originally sent, so show the reply (received)
+                # If "sent you a private message" -> you received
+                # If "replied to your private message" from sender_name == me -> you sent a reply
+                is_reply_to_my_pm = "replied to your private message" in msg.lower()
+
+                if is_reply_to_my_pm:
+                    # The message text is a reply TO my sent PM, so look in PMs received from the replier
+                    # Extract replier name from notification (first token before " replied")
+                    replier_name = msg.split(" replied")[0].strip()
+                    pm = q(
+                        "SELECT id, sender_name, sender_reg, message, date FROM private_messages "
+                        "WHERE receiver_reg = ? AND sender_name = ? ORDER BY id DESC LIMIT 1",
+                        (me['reg'], replier_name),
+                    )
+                    if pm:
+                        sender_name = pm[0]['sender_name']
+                        sender_reg = pm[0]['sender_reg']
+                        pm_text = pm[0]['message']
+                        pm_time = format_eat_time(pm[0]['date'])
+                        unread_dot = "🔵" if not n['is_read'] else "⚪"
+                        st.markdown(f"""
+                        <div class='pm-notif-card'>
+                            <div>{unread_dot} <b>💬 Reply from {safe(sender_name)}</b></div>
+                            <div class='pm-notif-msg'>{safe(pm_text)}</div>
+                            <div class='meta'>🕒 {pm_time}</div>
+                        </div>
+                        """, unsafe_allow_html=True)
+                        with st.form(f"notif_reply_to_reply_{n['id']}", clear_on_submit=True):
+                            reply_text = st.text_input("↩️ Reply privately", placeholder=f"Reply to {sender_name}...", key=f"nrr_{n['id']}")
+                            if st.form_submit_button("Send Reply 🔒"):
+                                if reply_text.strip() and check_cooldown():
+                                    ex(
+                                        "INSERT INTO private_messages (sender_name, sender_reg, receiver_name, receiver_reg, message, date) "
+                                        "VALUES (?,?,?,?,?,?)",
+                                        (me["name"], me["reg"], sender_name, sender_reg, reply_text.strip()[:500], datetime.now(EAT)),
+                                    )
+                                    # Notify the other party with actual reply context
+                                    notif_msg = f"{me['name']} replied to your private message."
+                                    ex("INSERT INTO notifications (user_reg, message, date) VALUES (?, ?, ?)",
+                                       (sender_reg, notif_msg, datetime.now(EAT)))
+                                    st.rerun()
+                                elif not reply_text.strip():
+                                    st.warning("Write a reply first.")
+                    else:
+                        with st.container(border=True):
+                            st.write(f"🔵 **{msg}**")
+                            st.caption("Original reply no longer available.")
                 else:
-                    # Fallback if original PM was deleted
-                    with st.container(border=True):
-                        st.write(f"🔵 **{msg}**")
-                        st.caption("Original message no longer available.")
+                    # "X sent you a private message" -> you received
+                    if matched_received:
+                        sender_name = matched_received['sender_name']
+                        sender_reg = matched_received['sender_reg']
+                        pm_text = matched_received['message']
+                        pm_time = format_eat_time(matched_received['date'])
+                        unread_dot = "🔵" if not n['is_read'] else "⚪"
+                        st.markdown(f"""
+                        <div class='pm-notif-card'>
+                            <div>{unread_dot} <b>🔒 Private Message from {safe(sender_name)}</b></div>
+                            <div class='pm-notif-msg'>{safe(pm_text)}</div>
+                            <div class='meta'>🕒 {pm_time}</div>
+                        </div>
+                        """, unsafe_allow_html=True)
+                        with st.form(f"notif_reply_{n['id']}", clear_on_submit=True):
+                            reply_text = st.text_input("↩️ Reply privately", placeholder=f"Reply to {sender_name}...", key=f"nr_{n['id']}")
+                            if st.form_submit_button("Send Reply 🔒"):
+                                if reply_text.strip() and check_cooldown():
+                                    ex(
+                                        "INSERT INTO private_messages (sender_name, sender_reg, receiver_name, receiver_reg, message, date) "
+                                        "VALUES (?,?,?,?,?,?)",
+                                        (me["name"], me["reg"], sender_name, sender_reg, reply_text.strip()[:500], datetime.now(EAT)),
+                                    )
+                                    notif_msg = f"{me['name']} replied to your private message."
+                                    ex("INSERT INTO notifications (user_reg, message, date) VALUES (?, ?, ?)",
+                                       (sender_reg, notif_msg, datetime.now(EAT)))
+                                    st.rerun()
+                                elif not reply_text.strip():
+                                    st.warning("Write a reply first.")
+                    else:
+                        with st.container(border=True):
+                            st.write(f"🔵 **{msg}**")
+                            st.caption("Original message no longer available.")
             else:
                 with st.container(border=True):
                     if not n['is_read']:
@@ -1267,9 +1347,12 @@ elif page == "⚡ Live Chat":
                         if pm_text.strip() and check_cooldown():
                             ex("INSERT INTO private_messages (sender_name, sender_reg, receiver_name, receiver_reg, message, date) VALUES (?,?,?,?,?,?)",
                                (sender["name"], sender["reg"], target_name, target_reg, pm_text.strip()[:500], datetime.now(EAT)))
-                            notif_msg = f"{sender['name']} sent you a private message."
+                            # Notify receiver
                             ex("INSERT INTO notifications (user_reg, message, date) VALUES (?, ?, ?)",
-                               (target_reg, notif_msg, datetime.now(EAT)))
+                               (target_reg, f"{sender['name']} sent you a private message.", datetime.now(EAT)))
+                            # Also notify sender so they can see what they sent
+                            ex("INSERT INTO notifications (user_reg, message, date) VALUES (?, ?, ?)",
+                               (sender["reg"], f"You sent a private message to {target_name}.", datetime.now(EAT)))
                             st.rerun()
                         elif not pm_text.strip():
                             st.warning("Type a message first.")
