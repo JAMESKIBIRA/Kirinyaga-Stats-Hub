@@ -111,19 +111,17 @@ if dark_mode:
             border: 1px solid #30363D !important;
         }
 
-        /* --- DARK MODE ALERTS (Info / Success / Warning / Error) --- */
+        /* --- DARK MODE ALERTS --- */
         [data-testid="stAlert"] {
             border-radius: 10px !important;
             border-width: 1px !important;
             border-style: solid !important;
         }
-        /* Info */
         [data-testid="stAlert"]:has(svg[title="Info"]),
         [data-testid="stAlert"][kind="info"] {
             background-color: #161B22 !important;
             border-color: #30363D !important;
         }
-        /* Success */
         [data-testid="stAlert"]:has(svg[title="Success"]),
         [data-testid="stAlert"][kind="success"] {
             background-color: #0F2419 !important;
@@ -134,7 +132,6 @@ if dark_mode:
             color: #86EFAC !important;
             fill: #86EFAC !important;
         }
-        /* Warning */
         [data-testid="stAlert"]:has(svg[title="Warning"]),
         [data-testid="stAlert"][kind="warning"] {
             background-color: #2D2305 !important;
@@ -145,7 +142,6 @@ if dark_mode:
             color: #FDE68A !important;
             fill: #FDE68A !important;
         }
-        /* Error */
         [data-testid="stAlert"]:has(svg[title="Error"]),
         [data-testid="stAlert"][kind="error"] {
             background-color: #2D1215 !important;
@@ -156,7 +152,6 @@ if dark_mode:
             color: #FCA5A5 !important;
             fill: #FCA5A5 !important;
         }
-        /* Default info text color */
         [data-testid="stAlert"] *,
         [data-testid="stAlert"] p,
         [data-testid="stAlert"] span,
@@ -694,7 +689,7 @@ elif page == "📅 Timetable":
                 count = q("SELECT COUNT(*) as c FROM attendance WHERE lecture_code=? AND date=?", (code, today_date))[0]['c']
                 st.caption(f"👥 {count} classmate(s) marked attending {code} today")
 
- # ------------------------------------------------------------- LECTURES
+# ------------------------------------------------------------- LECTURES (FIXED ADMIN DELETE FOR WALLPAPERS)
 elif page == "📄 Lectures":
     st.title("📄 Lectures — BPs & Wallpapers")
     st.write("Upload permits of **BPs (wallpapers)** and lecture materials shared by the class.")
@@ -744,9 +739,19 @@ elif page == "📄 Lectures":
             blob = bytes(q("SELECT file_data FROM lecture_bps WHERE id=?", (bp["id"],))[0]["file_data"])
             if bp["is_image"]:
                 st.image(blob, caption=bp["title"], use_container_width=True)
-                st.download_button("⬇️ Download Wallpaper", data=blob, file_name=bp["file_name"],
-                                   mime="image/jpeg" if bp["file_name"].lower().endswith((".jpg", ".jpeg")) else "image/png",
-                                   key=f"dl_bp_{bp['id']}")
+                dcol, acol = st.columns([2, 1])
+                with dcol:
+                    st.download_button(
+                        "⬇️ Download Wallpaper",
+                        data=blob,
+                        file_name=bp["file_name"],
+                        mime="image/jpeg" if bp["file_name"].lower().endswith((".jpg", ".jpeg")) else "image/png",
+                        key=f"dl_bp_{bp['id']}",
+                    )
+                with acol:
+                    if is_admin and st.button("🗑️ Delete Wallpaper", key=f"del_bp_{bp['id']}"):
+                        ex("DELETE FROM lecture_bps WHERE id=?", (bp["id"],))
+                        st.rerun()
             else:
                 a, b, c = st.columns([2, 1, 1])
                 with a:
@@ -757,24 +762,24 @@ elif page == "📄 Lectures":
                     if st.button("👁️ Preview", key=f"prev_bp_{bp['id']}"):
                         st.session_state[f"show_bp_{bp['id']}"] = not st.session_state.get(f"show_bp_{bp['id']}", False)
                 with c:
-                    if me:
-                        saved = q("SELECT id FROM saved_resources WHERE user_reg=? AND resource_type='lecture_bp' AND resource_id=?",
-                                  (me['reg'], bp['id']))
-                        if saved:
-                            if st.button("⭐ Saved", key=f"unsave_bp_{bp['id']}"):
-                                ex("DELETE FROM saved_resources WHERE user_reg=? AND resource_type='lecture_bp' AND resource_id=?",
-                                   (me['reg'], bp['id']))
-                                st.rerun()
-                        else:
-                            if st.button("☆ Save", key=f"save_bp_{bp['id']}"):
-                                ex("INSERT INTO saved_resources (user_reg, resource_type, resource_id) VALUES (?,?,?)",
-                                   (me['reg'], 'lecture_bp', bp['id']))
-                                st.rerun()
+                    if is_admin and st.button("🗑️ Delete BP", key=f"del_bp_{bp['id']}"):
+                        ex("DELETE FROM lecture_bps WHERE id=?", (bp["id"],))
+                        st.rerun()
                 if st.session_state.get(f"show_bp_{bp['id']}"):
                     render_pdf_preview(blob, bp["file_name"])
-                if is_admin and st.button("🗑️ Delete BP", key=f"del_bp_{bp['id']}"):
-                    ex("DELETE FROM lecture_bps WHERE id=?", (bp["id"],))
-                    st.rerun()
+            if me:
+                saved = q("SELECT id FROM saved_resources WHERE user_reg=? AND resource_type='lecture_bp' AND resource_id=?",
+                          (me['reg'], bp['id']))
+                if saved:
+                    if st.button("⭐ Saved", key=f"unsave_bp_{bp['id']}"):
+                        ex("DELETE FROM saved_resources WHERE user_reg=? AND resource_type='lecture_bp' AND resource_id=?",
+                           (me['reg'], bp['id']))
+                        st.rerun()
+                else:
+                    if st.button("☆ Save", key=f"save_bp_{bp['id']}"):
+                        ex("INSERT INTO saved_resources (user_reg, resource_type, resource_id) VALUES (?,?,?)",
+                           (me['reg'], 'lecture_bp', bp['id']))
+                        st.rerun()
 
 # -------------------------------------------------------- CLASS REGISTER
 elif page == "👥 Class Register":
@@ -1088,7 +1093,7 @@ elif page == "🔔 Notifications":
                     st.write(f"⚪ {n['message']}")
                 st.caption(f"Received on {n['date'].strftime('%Y-%m-%d %I:%M %p')}")
 
-# -------------------------------------------------------------- LIVE CHAT (POINT 5 REVERTED: WORKS FOR ALL)
+# -------------------------------------------------------------- LIVE CHAT
 elif page == "⚡ Live Chat":
     st.title("⚡ Live Chat Room")
     st.write("Chat with the class (AM) or send private messages (PM).")
