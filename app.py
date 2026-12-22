@@ -318,12 +318,6 @@ def init_db():
             cur.execute("CREATE TABLE IF NOT EXISTS lecture_bps (id SERIAL PRIMARY KEY, unit_code TEXT, title TEXT, file_name TEXT, file_data BYTEA, is_image BOOLEAN DEFAULT FALSE, uploader TEXT, uploaded_at TEXT)")
             cur.execute("CREATE TABLE IF NOT EXISTS attendance (id SERIAL PRIMARY KEY, reg_number TEXT, lecture_code TEXT, date TEXT, UNIQUE(reg_number, lecture_code, date))")
             cur.execute("CREATE TABLE IF NOT EXISTS saved_resources (id SERIAL PRIMARY KEY, user_reg TEXT, resource_type TEXT, resource_id INTEGER, saved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE(user_reg, resource_type, resource_id))")
-            # Ensure pm_id / reply_to_text columns exist on older DBs
-            try:
-                cur.execute("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS pm_id INTEGER")
-                cur.execute("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS reply_to_text TEXT")
-            except Exception:
-                pass
             cur.execute("CREATE INDEX IF NOT EXISTS idx_students_reg ON students(reg_number)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_questions_reg ON questions(reg_number)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_replies_qid ON replies(question_id)")
@@ -516,6 +510,7 @@ PAGES = [
     "🏠 Home", "🎓 My Dashboard", "📅 Timetable", "📄 Lectures",
     "👥 Class Register", "📌 Notice Board", "📚 Resource Vault",
     "💬 Class Forum", "📖 Study Groups", "🕵️ Confessions",
+    "🎓 GPA / CGPA Calculator",
     notif_label, "⚡ Live Chat", "📊 Admin Analytics"
 ]
 
@@ -739,6 +734,94 @@ elif page == "📅 Timetable":
                         st.rerun()
                 count = q("SELECT COUNT(*) as c FROM attendance WHERE lecture_code=? AND date=?", (code, today_date))[0]['c']
                 st.caption(f"👥 {count} classmate(s) marked attending {code} today")
+
+    # Upgrade: Background Alarm + Notification API
+    st.divider()
+    st.subheader("🔔 Automatic Background Lecture Alarm")
+    st.caption("Turn this on so your browser notifies and beeps you 1 hour before any lecture, even while this tab is in the background.")
+    st.components.v1.html("""
+    <button id="notifBtn" style="
+        width: 100%; padding: 12px; background: #2563eb; color: white;
+        border: none; border-radius: 10px; font-weight: 700; font-size: 16px;
+        cursor: pointer; margin-bottom: 10px;">
+        🔔 Enable Background Alarm + Browser Notifications
+    </button>
+    <div id="notifStatus" style="color: #9CA3AF; font-size: 13px;"></div>
+    <script>
+    const timetable = {
+        0: [], // Sunday
+        1: [], // Monday
+        2: [
+            { code: "STA 2243", name: "Fundamentals of Computer Interactive Stats", venue: "LAB 1", h: 7, m: 0 },
+            { code: "SPM 2302", name: "Linear Algebra II", venue: "JSM 105", h: 10, m: 0 }
+        ],
+        3: [
+            { code: "SPM 2321", name: "Numerical Analysis I", venue: "JSM 001", h: 10, m: 0 },
+            { code: "STA 2344", name: "Intro to Epidemiological Methods", venue: "LH 19", h: 13, m: 0 },
+            { code: "STA 2342", name: "Calculus for Statistics III", venue: "TBC", h: 16, m: 0 }
+        ],
+        4: [], // Thursday
+        5: [
+            { code: "STA 2240", name: "Probability and Statistics II", venue: "JSM 101", h: 10, m: 0 }
+        ],
+        6: []  // Saturday
+    };
+
+    function beep() {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        let count = 0;
+        const interval = setInterval(() => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.value = 880;
+            gain.gain.value = 0.3;
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            osc.stop(ctx.currentTime + 0.25);
+            count++;
+            if (count >= 6) clearInterval(interval);
+        }, 350);
+    }
+
+    function checkAlarm() {
+        const now = new Date();
+        const day = now.getDay();
+        const slots = timetable[day] || [];
+        for (const s of slots) {
+            const start = new Date(now);
+            start.setHours(s.h, s.m, 0, 0);
+            const diffMin = (start - now) / 60000;
+            if (diffMin > 0 && diffMin <= 60) {
+                const msg = `🚨 ${s.code} · ${s.name} starts in ${Math.round(diffMin)} min at ${s.venue}`;
+                if (Notification.permission === "granted") {
+                    new Notification("Kirinyaga Stats Hub — Lecture Alarm", { body: msg });
+                }
+                beep();
+                document.getElementById("notifStatus").innerText = msg;
+                return;
+            }
+        }
+        document.getElementById("notifStatus").innerText = "No lecture within the next 60 minutes.";
+    }
+
+    document.getElementById("notifBtn").onclick = function() {
+        if ("Notification" in window) {
+            Notification.requestPermission().then(perm => {
+                document.getElementById("notifStatus").innerText = "Notifications: " + perm + ". Background alarm active while this tab stays open.";
+                if (perm === "granted") {
+                    beep();
+                    checkAlarm();
+                }
+            });
+        } else {
+            document.getElementById("notifStatus").innerText = "Browser does not support notifications — sound alarm will still work while tab is open.";
+        }
+        setInterval(checkAlarm, 60000);
+    };
+    </script>
+    """, height=160)
 
 # ------------------------------------------------------------- LECTURES
 elif page == "📄 Lectures":
@@ -1122,7 +1205,54 @@ elif page == "🕵️ Confessions":
                 ex("DELETE FROM confessions WHERE id=?", (c['id'],))
                 st.rerun()
 
-# ------------------------------------------------------- NOTIFICATIONS (FIXED: PM CONTEXT + REPLY PREVIEW)
+# ---------------------------------------------------- GPA / CGPA CALCULATOR (100% PRIVATE)
+elif page == "🎓 GPA / CGPA Calculator":
+    st.title("🎓 Anonymous GPA / CGPA Calculator")
+    st.info("🔒 100% Private — nothing is saved to the database. Only you see your GPA/CGPA.")
+    st.caption("Grade points: A = 4.0, B = 3.0, C = 2.0, D = 1.0, E = 0.0")
+
+    if "gpa_rows" not in st.session_state:
+        st.session_state.gpa_rows = [{"code": "", "credits": 3, "grade": "A"}]
+
+    st.subheader("Current Semester Courses")
+    total_points = 0.0
+    total_credits = 0
+
+    for i, row in enumerate(st.session_state.gpa_rows):
+        cols = st.columns([3, 2, 2])
+        code = cols[0].text_input(f"Course {i+1} code", value=row["code"], key=f"gpa_code_{i}")
+        credits = cols[1].number_input(f"Credits {i+1}", min_value=1, max_value=10, value=row["credits"], key=f"gpa_cred_{i}")
+        grade = cols[2].selectbox(f"Grade {i+1}", ["A", "B", "C", "D", "E"], index=["A", "B", "C", "D", "E"].index(row["grade"]), key=f"gpa_grade_{i}")
+
+        st.session_state.gpa_rows[i] = {"code": code, "credits": credits, "grade": grade}
+        gp = {"A": 4.0, "B": 3.0, "C": 2.0, "D": 1.0, "E": 0.0}[grade]
+        total_points += gp * credits
+        total_credits += credits
+
+    if st.button("➕ Add another course"):
+        st.session_state.gpa_rows.append({"code": "", "credits": 3, "grade": "A"})
+        st.rerun()
+
+    if total_credits > 0:
+        gpa = total_points / total_credits
+        st.success(f"### Your Semester GPA: **{gpa:.2f}** ({total_credits} credits)")
+
+    st.divider()
+    st.subheader("Cumulative CGPA (Optional)")
+    prev_credits = st.number_input("Previous total credits completed", min_value=0, value=0, step=1)
+    prev_points = st.number_input("Previous total grade points (Credits × GP sum)", min_value=0.0, value=0.0, step=0.1)
+    if st.button("Compute CGPA"):
+        if prev_credits + total_credits > 0:
+            cgpa = (prev_points + total_points) / (prev_credits + total_credits)
+            st.success(f"### Your CGPA: **{cgpa:.2f}** (total credits: {prev_credits + total_credits})")
+        else:
+            st.warning("Enter previous credits or add current courses first.")
+
+    if st.button("🔄 Reset Calculator", key="gpa_reset"):
+        st.session_state.gpa_rows = [{"code": "", "credits": 3, "grade": "A"}]
+        st.rerun()
+
+# ------------------------------------------------------- NOTIFICATIONS (FIXED: PM VISIBLE BOTH SIDES)
 elif page == "🔔 Notifications":
     st.title("🔔 Notifications")
     st.write("Your recent activity alerts and private messages.")
@@ -1145,7 +1275,6 @@ elif page == "🔔 Notifications":
             reply_to_text = n.get('reply_to_text') or ""
 
             if pm_id:
-                # Look up the exact PM this notification is about
                 pm = q("SELECT id, sender_name, sender_reg, receiver_name, receiver_reg, message, date FROM private_messages WHERE id = ?", (pm_id,))
                 if pm:
                     p = pm[0]
@@ -1155,7 +1284,6 @@ elif page == "🔔 Notifications":
                     pm_time = format_eat_time(p['date'])
 
                     if reply_to_text:
-                        # This is a reply notification: show original context + reply
                         st.markdown(f"""
                         <div class='pm-notif-card'>
                             <div>{unread_dot} <b>💬 {safe(other_name)} replied to you</b></div>
@@ -1173,7 +1301,6 @@ elif page == "🔔 Notifications":
                         </div>
                         """, unsafe_allow_html=True)
 
-                    # Show reply box with clear context of what is being replied to
                     context_preview = p['message'][:70] + ("..." if len(p['message']) > 70 else "")
                     with st.form(f"notif_reply_{n['id']}", clear_on_submit=True):
                         st.caption(f"↳ Replying to **{other_name}**: \"{context_preview}\"")
@@ -1185,7 +1312,6 @@ elif page == "🔔 Notifications":
                                     "VALUES (?,?,?,?,?,?)",
                                     (me["name"], me["reg"], other_name, other_reg, reply_text.strip()[:500], datetime.now(EAT)),
                                 )
-                                # Find the newly inserted PM id
                                 new_pm = q("SELECT id FROM private_messages WHERE sender_reg=? AND receiver_reg=? ORDER BY id DESC LIMIT 1",
                                            (me["reg"], other_reg))
                                 new_pm_id = new_pm[0]['id'] if new_pm else None
@@ -1304,14 +1430,11 @@ elif page == "⚡ Live Chat":
                         if pm_text.strip() and check_cooldown():
                             ex("INSERT INTO private_messages (sender_name, sender_reg, receiver_name, receiver_reg, message, date) VALUES (?,?,?,?,?,?)",
                                (sender["name"], sender["reg"], target_name, target_reg, pm_text.strip()[:500], datetime.now(EAT)))
-                            # Get the newly inserted PM id
                             new_pm = q("SELECT id FROM private_messages WHERE sender_reg=? AND receiver_reg=? ORDER BY id DESC LIMIT 1",
                                        (sender["reg"], target_reg))
                             new_pm_id = new_pm[0]['id'] if new_pm else None
-                            # Notify receiver with pm_id
                             ex("INSERT INTO notifications (user_reg, message, date, pm_id) VALUES (?, ?, ?, ?)",
                                (target_reg, f"{sender['name']} sent you a private message.", datetime.now(EAT), new_pm_id))
-                            # Also notify sender so they see their sent message in Notifications
                             ex("INSERT INTO notifications (user_reg, message, date, pm_id) VALUES (?, ?, ?, ?)",
                                (sender["reg"], f"You sent a private message to {target_name}.", datetime.now(EAT), new_pm_id))
                             st.rerun()
