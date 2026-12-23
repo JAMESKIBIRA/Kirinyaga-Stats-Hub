@@ -17,7 +17,7 @@ from datetime import datetime, timezone, timedelta
 st.set_page_config(page_title="Kirinyaga Stats Hub", page_icon="✨",
                    layout="wide", initial_sidebar_state="auto")
 
-EAT = timezone(timedelta(hours=3))  # Kenya time, no daylight saving
+EAT = timezone(timedelta(hours=3))
 MAX_UPLOAD_MB = 15
 PIN_ITERATIONS = 600_000
 POST_COOLDOWN_SEC = 5
@@ -186,13 +186,6 @@ if dark_mode:
             margin-top: 8px;
             font-size: 15px;
         }
-        .pm-sent-card {
-            background: #1E293B;
-            border-left: 5px solid #10B981;
-            border-radius: 12px;
-            padding: 14px 16px;
-            margin-bottom: 10px;
-        }
     </style>
     """, unsafe_allow_html=True)
 else:
@@ -241,13 +234,6 @@ else:
             margin-top: 8px;
             font-size: 15px;
             border: 1px solid #dbeafe;
-        }
-        .pm-sent-card {
-            background: #ecfdf5;
-            border-left: 5px solid #10B981;
-            border-radius: 12px;
-            padding: 14px 16px;
-            margin-bottom: 10px;
         }
     </style>
     """, unsafe_allow_html=True)
@@ -313,11 +299,19 @@ def init_db():
             cur.execute("CREATE TABLE IF NOT EXISTS chat (id SERIAL PRIMARY KEY, name TEXT, reg_number TEXT, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
             cur.execute("CREATE TABLE IF NOT EXISTS study_groups (id SERIAL PRIMARY KEY, unit_code TEXT, creator_name TEXT, creator_reg TEXT, meeting_spot TEXT, description TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
             cur.execute("CREATE TABLE IF NOT EXISTS confessions (id SERIAL PRIMARY KEY, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
-            cur.execute("CREATE TABLE IF NOT EXISTS notifications (id SERIAL PRIMARY KEY, user_reg TEXT, message TEXT, is_read BOOLEAN DEFAULT FALSE, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, pm_id INTEGER, reply_to_text TEXT)")
+            cur.execute("CREATE TABLE IF NOT EXISTS notifications (id SERIAL PRIMARY KEY, user_reg TEXT, message TEXT, is_read BOOLEAN DEFAULT FALSE, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
             cur.execute("CREATE TABLE IF NOT EXISTS private_messages (id SERIAL PRIMARY KEY, sender_name TEXT, sender_reg TEXT, receiver_name TEXT, receiver_reg TEXT, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
             cur.execute("CREATE TABLE IF NOT EXISTS lecture_bps (id SERIAL PRIMARY KEY, unit_code TEXT, title TEXT, file_name TEXT, file_data BYTEA, is_image BOOLEAN DEFAULT FALSE, uploader TEXT, uploaded_at TEXT)")
             cur.execute("CREATE TABLE IF NOT EXISTS attendance (id SERIAL PRIMARY KEY, reg_number TEXT, lecture_code TEXT, date TEXT, UNIQUE(reg_number, lecture_code, date))")
             cur.execute("CREATE TABLE IF NOT EXISTS saved_resources (id SERIAL PRIMARY KEY, user_reg TEXT, resource_type TEXT, resource_id INTEGER, saved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE(user_reg, resource_type, resource_id))")
+            cur.execute("CREATE TABLE IF NOT EXISTS student_profiles (id SERIAL PRIMARY KEY, reg_number TEXT UNIQUE, bio TEXT, github TEXT, linkedin TEXT, phone TEXT, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+            cur.execute("CREATE TABLE IF NOT EXISTS personal_notes (id SERIAL PRIMARY KEY, reg_number TEXT, unit_code TEXT, title TEXT, note_text TEXT, is_done BOOLEAN DEFAULT FALSE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+            cur.execute("CREATE TABLE IF NOT EXISTS exams (id SERIAL PRIMARY KEY, unit_code TEXT, title TEXT, exam_date TIMESTAMP, location TEXT, created_by TEXT)")
+            cur.execute("CREATE TABLE IF NOT EXISTS course_progress (id SERIAL PRIMARY KEY, unit_code TEXT, week_number INTEGER, topic TEXT, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+            cur.execute("CREATE TABLE IF NOT EXISTS group_chat (id SERIAL PRIMARY KEY, group_id INTEGER, name TEXT, reg_number TEXT, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+            cur.execute("CREATE TABLE IF NOT EXISTS notif_prefs (id SERIAL PRIMARY KEY, reg_number TEXT UNIQUE, pm_enabled BOOLEAN DEFAULT TRUE, forum_enabled BOOLEAN DEFAULT TRUE, broadcast_enabled BOOLEAN DEFAULT TRUE)")
+            cur.execute("CREATE TABLE IF NOT EXISTS timetable_lectures (id SERIAL PRIMARY KEY, day_name TEXT, time_str TEXT, unit_code TEXT, unit_name TEXT, venue TEXT, start_h INTEGER, start_m INTEGER)")
+            # Indexes
             cur.execute("CREATE INDEX IF NOT EXISTS idx_students_reg ON students(reg_number)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_questions_reg ON questions(reg_number)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_replies_qid ON replies(question_id)")
@@ -326,6 +320,8 @@ def init_db():
             cur.execute("CREATE INDEX IF NOT EXISTS idx_pm_receiver ON private_messages(receiver_reg)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_attendance_date ON attendance(date)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_saved_reg ON saved_resources(user_reg)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_notes_reg ON personal_notes(reg_number)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_group_chat_gid ON group_chat(group_id)")
         conn.commit()
 
 
@@ -411,6 +407,50 @@ def render_pdf_preview(file_bytes, file_name):
         st.caption("Preview available for PDF files only — use Download for DOCX.")
 
 
+TIMETABLE = {
+    "Monday": [],
+    "Tuesday": [
+        ("7:00am - 10:00am", "STA 2243", "Fundamentals of Computer Interactive Stats", "LAB 1", 7, 0),
+        ("10:00am - 1:00pm", "SPM 2302", "Linear Algebra II", "JSM 105", 10, 0),
+    ],
+    "Wednesday": [
+        ("10:00am - 1:00pm", "SPM 2321", "Numerical Analysis I", "JSM 001", 10, 0),
+        ("1:00pm - 4:00pm", "STA 2344", "Intro to Epidemiological Methods", "LH 19", 13, 0),
+        ("4:00pm - 7:00pm", "STA 2342", "Calculus for Statistics III", "-", 16, 0),
+    ],
+    "Thursday": [],
+    "Friday": [
+        ("10:00am - 1:00pm", "STA 2240", "Probability and Statistics II", "JSM 101", 10, 0),
+    ],
+}
+
+
+def get_timetable():
+    rows = q("SELECT day_name, time_str, unit_code, unit_name, venue, start_h, start_m FROM timetable_lectures")
+    if not rows:
+        return TIMETABLE
+    tt = {}
+    for r in rows:
+        tt.setdefault(r["day_name"], []).append(
+            (r["time_str"], r["unit_code"], r["unit_name"], r["venue"], r["start_h"], r["start_m"])
+        )
+    return tt
+
+
+def check_upcoming_lecture_alarm():
+    now = datetime.now(EAT)
+    today_name = now.strftime("%A")
+    tt = get_timetable()
+    slots = tt.get(today_name, [])
+    for time_str, code, name, venue, start_h, start_m in slots:
+        start_dt = now.replace(hour=start_h, minute=start_m, second=0, microsecond=0)
+        diff = start_dt - now
+        if timedelta(0) < diff <= timedelta(hours=1):
+            mins, secs = divmod(int(diff.total_seconds()), 60)
+            return {"code": code, "name": name, "venue": venue, "time_str": time_str, "mins": mins, "secs": secs}
+    return None
+
+
 def render_alarm_banner():
     alarm = check_upcoming_lecture_alarm()
     if not alarm:
@@ -456,37 +496,6 @@ def render_alarm_banner():
     """, height=60)
 
 
-TIMETABLE = {
-    "Monday": [],
-    "Tuesday": [
-        ("7:00am - 10:00am", "STA 2243", "Fundamentals of Computer Interactive Stats", "LAB 1", 7, 0),
-        ("10:00am - 1:00pm", "SPM 2302", "Linear Algebra II", "JSM 105", 10, 0),
-    ],
-    "Wednesday": [
-        ("10:00am - 1:00pm", "SPM 2321", "Numerical Analysis I", "JSM 001", 10, 0),
-        ("1:00pm - 4:00pm", "STA 2344", "Intro to Epidemiological Methods", "LH 19", 13, 0),
-        ("4:00pm - 7:00pm", "STA 2342", "Calculus for Statistics III", "-", 16, 0),
-    ],
-    "Thursday": [],
-    "Friday": [
-        ("10:00am - 1:00pm", "STA 2240", "Probability and Statistics II", "JSM 101", 10, 0),
-    ],
-}
-
-
-def check_upcoming_lecture_alarm():
-    now = datetime.now(EAT)
-    today_name = now.strftime("%A")
-    slots = TIMETABLE.get(today_name, [])
-    for time_str, code, name, venue, start_h, start_m in slots:
-        start_dt = now.replace(hour=start_h, minute=start_m, second=0, microsecond=0)
-        diff = start_dt - now
-        if timedelta(0) < diff <= timedelta(hours=1):
-            mins, secs = divmod(int(diff.total_seconds()), 60)
-            return {"code": code, "name": name, "venue": venue, "time_str": time_str, "mins": mins, "secs": secs}
-    return None
-
-
 # --------------------------------------------------- 4. SESSION + SIDEBAR
 for key, default in [("is_admin", False), ("student", None), ("page", "🏠 Home"),
                      ("admin_fails", 0), ("admin_locked_until", 0.0), ("pin_fails", 0),
@@ -510,8 +519,9 @@ PAGES = [
     "🏠 Home", "🎓 My Dashboard", "📅 Timetable", "📄 Lectures",
     "👥 Class Register", "📌 Notice Board", "📚 Resource Vault",
     "💬 Class Forum", "📖 Study Groups", "🕵️ Confessions",
-    "🎓 GPA / CGPA Calculator",
-    notif_label, "⚡ Live Chat", "📊 Admin Analytics"
+    "🎓 GPA / CGPA Calculator", "📝 My Notes",
+    notif_label, "⚡ Live Chat", "📊 Admin Analytics",
+    "🧮 Timetable Editor", "🧹 Admin Cleanup"
 ]
 
 with st.sidebar:
@@ -628,6 +638,16 @@ if page == "🏠 Home":
     else:
         st.success("🎉 The CAT is here! Good luck!")
 
+    # Next 3 upcoming exams
+    st.subheader("📅 Upcoming Exams & CATs")
+    upcoming = q("SELECT unit_code, title, exam_date, location FROM exams WHERE exam_date > NOW() ORDER BY exam_date ASC LIMIT 3")
+    if not upcoming:
+        st.info("No upcoming exams added yet. Admin can add them from Admin Analytics.")
+    else:
+        for e in upcoming:
+            edt = e["exam_date"].astimezone(EAT) if e["exam_date"].tzinfo is None else e["exam_date"].astimezone(EAT)
+            st.markdown(f"**{e['unit_code']}** · {e['title']} — 📅 {edt.strftime('%d %b %Y, %I:%M %p')} 📍 {e['location'] or 'TBC'}")
+
     st.divider()
     latest = q("SELECT message, posted_at FROM notices ORDER BY id DESC LIMIT 1")
     if latest:
@@ -702,8 +722,9 @@ elif page == "📅 Timetable":
     st.write("**Stage: Y2.S1 (August - December 2026/2027)**")
     today = datetime.now(EAT).strftime("%A")
     today_date = datetime.now(EAT).strftime("%Y-%m-%d")
+    tt = get_timetable()
 
-    for day, slots in TIMETABLE.items():
+    for day, slots in tt.items():
         cls = "tt-card tt-today" if day == today else "tt-card"
         badge = "<span class='tt-badge'>Today</span>" if day == today else ""
         parts = [f"<div class='{cls}'><div class='tt-day'>{day}{badge}</div>"]
@@ -735,7 +756,6 @@ elif page == "📅 Timetable":
                 count = q("SELECT COUNT(*) as c FROM attendance WHERE lecture_code=? AND date=?", (code, today_date))[0]['c']
                 st.caption(f"👥 {count} classmate(s) marked attending {code} today")
 
-    # Upgrade: Background Alarm + Notification API
     st.divider()
     st.subheader("🔔 Automatic Background Lecture Alarm")
     st.caption("Turn this on so your browser notifies and beeps you 1 hour before any lecture, even while this tab is in the background.")
@@ -749,8 +769,8 @@ elif page == "📅 Timetable":
     <div id="notifStatus" style="color: #9CA3AF; font-size: 13px;"></div>
     <script>
     const timetable = {
-        0: [], // Sunday
-        1: [], // Monday
+        0: [],
+        1: [],
         2: [
             { code: "STA 2243", name: "Fundamentals of Computer Interactive Stats", venue: "LAB 1", h: 7, m: 0 },
             { code: "SPM 2302", name: "Linear Algebra II", venue: "JSM 105", h: 10, m: 0 }
@@ -760,11 +780,11 @@ elif page == "📅 Timetable":
             { code: "STA 2344", name: "Intro to Epidemiological Methods", venue: "LH 19", h: 13, m: 0 },
             { code: "STA 2342", name: "Calculus for Statistics III", venue: "TBC", h: 16, m: 0 }
         ],
-        4: [], // Thursday
+        4: [],
         5: [
             { code: "STA 2240", name: "Probability and Statistics II", venue: "JSM 101", h: 10, m: 0 }
         ],
-        6: []  // Saturday
+        6: []
     };
 
     function beep() {
@@ -822,6 +842,16 @@ elif page == "📅 Timetable":
     };
     </script>
     """, height=160)
+
+    # Course Progress Tracker
+    st.divider()
+    st.subheader("🎯 Course Progress Tracker")
+    prog = q("SELECT unit_code, week_number, topic, updated_at FROM course_progress ORDER BY unit_code, week_number")
+    if not prog:
+        st.info("No progress recorded yet.")
+    else:
+        for p in prog:
+            st.markdown(f"- **{p['unit_code']}** — Week {p['week_number']}: {p['topic']} *(updated {p['updated_at'].strftime('%d %b %Y')})*")
 
 # ------------------------------------------------------------- LECTURES
 elif page == "📄 Lectures":
@@ -1178,6 +1208,25 @@ elif page == "📖 Study Groups":
                     ex("DELETE FROM study_groups WHERE id=?", (g['id'],))
                     st.rerun()
 
+            # Mini Chat per group
+            with st.expander("💬 Group Mini Chat"):
+                chats = q("SELECT name, message, date FROM group_chat WHERE group_id=? ORDER BY id ASC", (g['id'],))
+                if not chats:
+                    st.caption("No messages in this group yet.")
+                for ch in chats:
+                    st.markdown(f"<div class='reply-text'><b>{safe(ch['name'])}</b>: {safe(ch['message'])} <span class='meta'>{format_eat_time(ch['date'])}</span></div>",
+                                unsafe_allow_html=True)
+                if me:
+                    with st.form(f"grp_chat_{g['id']}", clear_on_submit=True):
+                        gmsg = st.text_input("Message group", placeholder="Say something...", key=f"gmsg_{g['id']}")
+                        if st.form_submit_button("Send 💬"):
+                            if gmsg.strip():
+                                ex("INSERT INTO group_chat (group_id, name, reg_number, message, date) VALUES (?,?,?,?,?)",
+                                   (g['id'], me['name'], me['reg'], gmsg.strip()[:500], datetime.now(EAT)))
+                                st.rerun()
+                else:
+                    st.caption("Sign in to chat in this group.")
+
 # ---------------------------------------------------- ANONYMOUS CONFESSIONS
 elif page == "🕵️ Confessions":
     st.title("🕵️ Anonymous Confessions")
@@ -1205,7 +1254,7 @@ elif page == "🕵️ Confessions":
                 ex("DELETE FROM confessions WHERE id=?", (c['id'],))
                 st.rerun()
 
-# ---------------------------------------------------- GPA / CGPA CALCULATOR (100% PRIVATE)
+# ---------------------------------------------------- GPA / CGPA CALCULATOR
 elif page == "🎓 GPA / CGPA Calculator":
     st.title("🎓 Anonymous GPA / CGPA Calculator")
     st.info("🔒 100% Private — nothing is saved to the database. Only you see your GPA/CGPA.")
@@ -1252,7 +1301,45 @@ elif page == "🎓 GPA / CGPA Calculator":
         st.session_state.gpa_rows = [{"code": "", "credits": 3, "grade": "A"}]
         st.rerun()
 
-# ------------------------------------------------------- NOTIFICATIONS (FIXED: PM VISIBLE BOTH SIDES)
+# ---------------------------------------------------- PERSONAL NOTES / TO-DO
+elif page == "📝 My Notes":
+    if not me:
+        st.warning("Please sign in to view your private notes.")
+        st.stop()
+    st.title("📝 My Personal Study Notes & To-Do")
+    st.caption("🔒 Only you can see your notes. They are tied to your reg number.")
+
+    with st.form("add_note", clear_on_submit=True):
+        col1, col2, col3 = st.columns([2, 3, 2])
+        n_unit = col1.text_input("Unit code", placeholder="STA 2240")
+        n_title = col2.text_input("Title", placeholder="Revise Chapter 3")
+        n_text = col3.text_input("Details / Note", placeholder="Read pages 45-60")
+        if st.form_submit_button("Save Note 💾"):
+            if n_unit.strip() and n_title.strip() and n_text.strip():
+                ex("INSERT INTO personal_notes (reg_number, unit_code, title, note_text) VALUES (?,?,?,?)",
+                   (me['reg'], norm_unit(n_unit), n_title.strip()[:120], n_text.strip()[:500]))
+                st.success("Note saved!")
+                st.rerun()
+            else:
+                st.warning("Fill in all fields.")
+
+    st.divider()
+    notes = q("SELECT id, unit_code, title, note_text, is_done, created_at FROM personal_notes WHERE reg_number=? ORDER BY id DESC", (me['reg'],))
+    if not notes:
+        st.info("You have no notes yet. Add your first one above!")
+    for note in notes:
+        c1, c2 = st.columns([5, 1])
+        status = "✅" if note["is_done"] else "⬜"
+        c1.markdown(f"{status} **{note['unit_code']}** · {note['title']} — {note['note_text']}")
+        c1.caption(f"Added {note['created_at'].strftime('%d %b %Y %I:%M %p')}")
+        if c2.button("✔️" if not note["is_done"] else "↩️", key=f"toggle_note_{note['id']}"):
+            ex("UPDATE personal_notes SET is_done = NOT is_done WHERE id=?", (note['id'],))
+            st.rerun()
+        if c2.button("🗑️", key=f"del_note_{note['id']}"):
+            ex("DELETE FROM personal_notes WHERE id=?", (note['id'],))
+            st.rerun()
+
+# ------------------------------------------------------- NOTIFICATIONS
 elif page == "🔔 Notifications":
     st.title("🔔 Notifications")
     st.write("Your recent activity alerts and private messages.")
@@ -1576,3 +1663,72 @@ elif page == "📊 Admin Analytics":
         st.info(f"{latest_res[0]['uploader']} uploaded: {latest_res[0]['title']}")
     else:
         st.write("No resources yet.")
+
+# ------------------------------------------------------- TIMETABLE EDITOR
+elif page == "🧮 Timetable Editor":
+    if not is_admin:
+        st.error("⛔ Access Denied. Admin only.")
+        st.stop()
+    st.title("🧮 Timetable Editor")
+    st.write("Add, edit, or remove lectures directly from the app.")
+
+    with st.form("add_lecture", clear_on_submit=True):
+        day = st.selectbox("Day", ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"])
+        time_str = st.text_input("Time (e.g., 7:00am - 10:00am)")
+        code = st.text_input("Unit code", placeholder="STA 2240")
+        name = st.text_input("Unit name")
+        venue = st.text_input("Venue", placeholder="JSM 101")
+        start_h = st.number_input("Start hour (24h)", min_value=0, max_value=23, value=7)
+        start_m = st.number_input("Start minute", min_value=0, max_value=59, value=0)
+        if st.form_submit_button("Add Lecture ➕"):
+            if time_str.strip() and code.strip() and name.strip():
+                ex("INSERT INTO timetable_lectures (day_name, time_str, unit_code, unit_name, venue, start_h, start_m) VALUES (?,?,?,?,?,?,?)",
+                   (day, time_str.strip(), norm_unit(code), name.strip(), venue.strip(), int(start_h), int(start_m)))
+                st.success("Lecture added!")
+                st.rerun()
+            else:
+                st.error("Time, code and name are required.")
+
+    st.divider()
+    rows = q("SELECT id, day_name, time_str, unit_code, unit_name, venue FROM timetable_lectures ORDER BY day_name, start_h, start_m")
+    if not rows:
+        st.info("No custom lectures added yet. Default timetable is being used.")
+    for r in rows:
+        c1, c2 = st.columns([5, 1])
+        c1.markdown(f"**{r['day_name']}** · {r['time_str']} — **{r['unit_code']}** · {r['unit_name']} @ {r['venue'] or 'TBC'}")
+        if c2.button("🗑️", key=f"del_tt_{r['id']}"):
+            ex("DELETE FROM timetable_lectures WHERE id=?", (r['id'],))
+            st.rerun()
+
+# ------------------------------------------------------- ADMIN CLEANUP
+elif page == "🧹 Admin Cleanup":
+    if not is_admin:
+        st.error("⛔ Access Denied. Admin only.")
+        st.stop()
+    st.title("🧹 Admin Cleanup Tools")
+    st.write("Bulk-delete old data to keep your Supabase DB healthy.")
+
+    with st.form("cleanup_form"):
+        days = st.number_input("Delete records older than X days", min_value=1, max_value=365, value=30)
+        table = st.selectbox("Which table?", ["chat", "confessions", "private_messages", "questions", "replies", "notices"])
+        confirm = st.checkbox("I understand this is permanent")
+        if st.form_submit_button("Delete Old Records 🗑️"):
+            if not confirm:
+                st.warning("Please confirm first.")
+            else:
+                cutoff = (datetime.now(EAT) - timedelta(days=int(days))).isoformat()
+                if table in ("confessions", "notices"):
+                    ex(f"DELETE FROM {table} WHERE date < ?", (cutoff,))
+                elif table == "notices":
+                    ex(f"DELETE FROM {table} WHERE posted_at < ?", (cutoff,))
+                elif table == "questions":
+                    old_qs = q("SELECT id FROM questions WHERE date < ?", (cutoff,))
+                    for oq in old_qs:
+                        ex("DELETE FROM replies WHERE question_id=?", (oq['id'],))
+                        ex("DELETE FROM questions WHERE id=?", (oq['id'],))
+                elif table == "replies":
+                    ex("DELETE FROM replies WHERE date < ?", (cutoff,))
+                else:
+                    ex(f"DELETE FROM {table} WHERE date < ?", (cutoff,))
+                st.success(f"Deleted old records from {table}.")
+                st.rerun()
