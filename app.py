@@ -15,7 +15,7 @@ from contextlib import closing
 from datetime import datetime, timezone, timedelta
 
 # ---------------------------------------------------------------- 1. CONFIG
-st.set_page_config(page_title="Kirinyaga Stats Hub", page_icon="✨",
+st.set_page_config(page_title="Kirinyaga Stats Hub", page_icon="🎄",
                    layout="wide", initial_sidebar_state="expanded")
 
 EAT = timezone(timedelta(hours=3))  # Kenya time
@@ -23,12 +23,71 @@ MAX_UPLOAD_MB = 15
 PIN_ITERATIONS = 600_000
 POST_COOLDOWN_SEC = 5
 
-# --- Theme State ---
+# --- Theme & Christmas State ---
 if "dark_mode" not in st.session_state:
     st.session_state.dark_mode = False
+if "christmas_mode" not in st.session_state:
+    st.session_state.christmas_mode = True  # ON by default for Christmas
 
 dark_mode = st.sidebar.toggle("🌙 Dark Mode", value=st.session_state.dark_mode, key="dark_mode_toggle")
 st.session_state.dark_mode = dark_mode
+
+christmas_mode = st.sidebar.toggle("🎄 Christmas Mode", value=st.session_state.christmas_mode, key="christmas_toggle")
+st.session_state.christmas_mode = christmas_mode
+
+# --- Christmas Mode: Falling Snow + Festive Banner ---
+if christmas_mode:
+    st.markdown("""
+    <style>
+        /* Snowflake animation overlay */
+        .snowflake {
+            position: fixed;
+            top: -10px;
+            color: white;
+            font-size: 1.2em;
+            pointer-events: none;
+            z-index: 9999;
+            animation: fall linear infinite;
+        }
+        @keyframes fall {
+            to { transform: translateY(105vh); }
+        }
+        .xmas-banner {
+            background: linear-gradient(90deg, #b91c1c 0%, #15803d 50%, #b91c1c 100%);
+            color: #fff !important;
+            text-align: center;
+            padding: 10px 15px;
+            border-radius: 12px;
+            font-weight: 800;
+            font-size: 16px;
+            letter-spacing: 0.5px;
+            box-shadow: 0 4px 14px rgba(0,0,0,0.25);
+            margin-bottom: 14px;
+            border: 2px solid #fde047;
+        }
+    </style>
+    <div class="xmas-banner">
+        🎄✨ Merry Christmas from Kirinyaga Stats Hub! ✨🎄<br>
+        <span style="font-size:13px; font-weight:500;">Wishing you and your family joy, peace & provision this festive season 🎅🎁</span>
+    </div>
+    <div id="snow-container"></div>
+    <script>
+    (function() {
+        const container = document.getElementById("snow-container");
+        if (!container) return;
+        for (let i = 0; i < 35; i++) {
+            const flake = document.createElement("div");
+            flake.className = "snowflake";
+            flake.innerHTML = "❄";
+            flake.style.left = Math.random() * 100 + "vw";
+            flake.style.animationDuration = (Math.random() * 5 + 5) + "s";
+            flake.style.opacity = Math.random() * 0.7 + 0.3;
+            flake.style.fontSize = (Math.random() * 14 + 10) + "px";
+            container.appendChild(flake);
+        }
+    })();
+    </script>
+    """, unsafe_allow_html=True)
 
 # --- Inject CSS based on Theme ---
 if dark_mode:
@@ -307,7 +366,6 @@ def init_db():
             cur.execute("CREATE TABLE IF NOT EXISTS saved_resources (id SERIAL PRIMARY KEY, user_reg TEXT, resource_type TEXT, resource_id INTEGER, saved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE(user_reg, resource_type, resource_id))")
             cur.execute("CREATE TABLE IF NOT EXISTS group_chat (id SERIAL PRIMARY KEY, group_id INTEGER, name TEXT, reg_number TEXT, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
             cur.execute("CREATE TABLE IF NOT EXISTS timetable_lectures (id SERIAL PRIMARY KEY, day_name TEXT, time_str TEXT, unit_code TEXT, unit_name TEXT, venue TEXT, start_h INTEGER, start_m INTEGER)")
-            # Ensure columns for upgrades
             for alter in [
                 "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS pm_id INTEGER",
                 "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS reply_to_text TEXT",
@@ -444,17 +502,13 @@ def check_upcoming_lecture_alarm():
 
 
 def auto_alarm_component():
-    """Upgrade #01 & #05: Automatic background notification + alarm 1hr before lecture without clicking Auto-Click."""
     st.components.v1.html("""
     <script>
-    // Auto-request notification permission on load if not granted
     if ("Notification" in window && Notification.permission !== "granted") {
         Notification.requestPermission();
     }
-    // Timetable in EAT (UTC+3)
     const timetable = {
-        0: [],
-        1: [],
+        0: [], 1: [],
         2: [
             { code: "STA 2243", name: "Fundamentals of Computer Interactive Stats", venue: "LAB 1", h: 7, m: 0 },
             { code: "SPM 2302", name: "Linear Algebra II", venue: "JSM 105", h: 10, m: 0 }
@@ -470,7 +524,6 @@ def auto_alarm_component():
         ],
         6: []
     };
-
     function beepAlarm() {
         try {
             const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -490,27 +543,22 @@ def auto_alarm_component():
             }, 350);
         } catch(e) {}
     }
-
     let lastAlertMin = -1;
     function autoCheck() {
         const nowUtc = new Date();
-        // Convert to EAT (UTC+3)
         const nowEat = new Date(nowUtc.getTime() + (nowUtc.getTimezoneOffset() * 60000) + (3 * 3600000));
-        const day = nowEat.getDay();
-        const slots = timetable[day] || [];
+        const slots = timetable[nowEat.getDay()] || [];
         for (const s of slots) {
             const start = new Date(nowEat);
             start.setHours(s.h, s.m, 0, 0);
             const diffMin = Math.round((start - nowEat) / 60000);
-            if (diffMin > 0 && diffMin <= 60) {
-                if (diffMin !== lastAlertMin) {
-                    lastAlertMin = diffMin;
-                    const msg = `🚨 ${s.code} · ${s.name} starts in ${diffMin} min at ${s.venue}`;
-                    if ("Notification" in window && Notification.permission === "granted") {
-                        new Notification("Kirinyaga Stats Hub — Lecture Alarm", { body: msg, icon: "✨" });
-                    }
-                    beepAlarm();
+            if (diffMin > 0 && diffMin <= 60 && diffMin !== lastAlertMin) {
+                lastAlertMin = diffMin;
+                const msg = `🚨 ${s.code} · ${s.name} starts in ${diffMin} min at ${s.venue}`;
+                if ("Notification" in window && Notification.permission === "granted") {
+                    new Notification("Kirinyaga Stats Hub — Lecture Alarm", { body: msg });
                 }
+                beepAlarm();
                 return;
             }
         }
@@ -550,12 +598,13 @@ PAGES = [
 
 with st.sidebar:
     title_color = "#FAFAFA" if dark_mode else "#1E293B"
-    st.markdown(f"<h1 style='text-align: center; color:{title_color};'>✨ Stats Hub ✨</h1>", unsafe_allow_html=True)
+    xmas_title = "🎄✨ Stats Hub ✨🎄" if christmas_mode else "✨ Stats Hub ✨"
+    st.markdown(f"<h1 style='text-align: center; color:{title_color};'>{xmas_title}</h1>", unsafe_allow_html=True)
 
-    # Upgrade #04: Expander positioning moved cleanly to top under title
     if me:
         badge_cls = "user-badge-dark" if dark_mode else "user-badge-light"
-        st.markdown(f"<div class='{badge_cls}'>🎓 {safe(me['name'])}</div>", unsafe_allow_html=True)
+        santa = "🎅 " if christmas_mode else "🎓 "
+        st.markdown(f"<div class='{badge_cls}'>{santa}{safe(me['name'])}</div>", unsafe_allow_html=True)
         if st.button("Sign out", key="btn_signout"):
             st.session_state.student = None
             st.rerun()
@@ -638,7 +687,6 @@ with st.sidebar:
 page = st.session_state.page
 is_admin = st.session_state.is_admin
 
-# Auto background alarm runs on every page load
 auto_alarm_component()
 
 if page in ("🏠 Home", "📅 Timetable"):
@@ -659,8 +707,9 @@ if page in ("🏠 Home", "📅 Timetable"):
 
 # ------------------------------------------------------------------ HOME
 if page == "🏠 Home":
-    st.markdown("<h1 style='text-align: center;'>Welcome to the Kirinyaga Stats Hub! 📊</h1>", unsafe_allow_html=True)
-    st.markdown("<p style='text-align: center; font-size: 18px;'>One place for BSc Statistics students at Kirinyaga University: timetable, notes, notices and class discussion. No more scrolling through WhatsApp.</p>", unsafe_allow_html=True)
+    greeting = "🎄 Merry Christmas, Kirinyaga Stats Hub! 🎅" if christmas_mode else "Welcome to the Kirinyaga Stats Hub! 📊"
+    st.markdown(f"<h1 style='text-align: center;'>{greeting}</h1>", unsafe_allow_html=True)
+    st.markdown("<p style='text-align: center; font-size: 18px;'>One place for BSc Statistics students at Kirinyaga University: timetable, notes, notices and class discussion.</p>", unsafe_allow_html=True)
 
     exam_date = datetime(2026, 12, 18, 8, 0, tzinfo=EAT)
     now = datetime.now(EAT)
@@ -675,15 +724,11 @@ if page == "🏠 Home":
             <h2>{days} Days, {hours} Hours, {minutes} Minutes</h2>
         </div>
         """, unsafe_allow_html=True)
-    else:
-        st.success("🎉 The CAT is here! Good luck!")
 
     st.divider()
     latest = q("SELECT message, posted_at FROM notices ORDER BY id DESC LIMIT 1")
     if latest:
         st.info(f"📌 Latest notice: {latest[0]['message']}")
-    elif is_admin:
-        st.success("👑 Welcome back, Admin.")
     else:
         st.info("👋 Welcome! Check the timetable or ask a question in the forum.")
 
@@ -780,7 +825,6 @@ elif page == "📅 Timetable":
 elif page == "📄 Lectures":
     st.title("📄 Lectures — BPs & Wallpapers")
     st.write("Upload permits of **BPs (wallpapers)** and lecture materials shared by the class.")
-
     with st.expander("➕ Upload a BP / Wallpaper / Lecture Permit"):
         if require_student():
             with st.form("upload_bp", clear_on_submit=True):
@@ -807,13 +851,11 @@ elif page == "📄 Lectures":
     f1, f2 = st.columns(2)
     unit_filter = f1.selectbox("Unit", ["All units"] + units, key="bp_unit_filter")
     text_filter = f2.text_input("Search title", key="bp_text_filter")
-
     sql = "SELECT id, unit_code, title, file_name, is_image, uploader, uploaded_at FROM lecture_bps WHERE 1=1"
     params = []
     if unit_filter != "All units": sql += " AND unit_code = ?"; params.append(unit_filter)
     if text_filter.strip(): sql += " AND title LIKE ?"; params.append(f"%{text_filter.strip()}%")
     bps = q(sql + " ORDER BY id DESC", tuple(params))
-
     if not bps: st.info("No BPs or wallpapers here yet.")
     for bp in bps:
         with st.container(border=True):
@@ -850,7 +892,6 @@ elif page == "📄 Lectures":
 elif page == "👥 Class Register":
     st.title("👥 Class Register")
     st.write("Official list of students in the BSc Statistics class.")
-
     with st.expander("➕ Add yourself to the register"):
         with st.form("self_register", clear_on_submit=True):
             n = st.text_input("Full name")
@@ -862,7 +903,7 @@ elif page == "👥 Class Register":
                 if not (n.strip() and reg):
                     st.error("Enter your name and reg number.")
                 elif not re.match(r"^[A-Z0-9]+/[A-Z]/\d+/\d{2}$", reg):
-                    st.error("Reg number format looks wrong. Example: PA100/G/28530/25")
+                    st.error("Reg number format looks wrong.")
                 elif not valid_pin(p):
                     st.error("PIN must be 4 to 6 digits.")
                 else:
@@ -882,10 +923,7 @@ elif page == "👥 Class Register":
         students = q("SELECT id, name, reg_number, phone FROM students WHERE name LIKE ? OR reg_number LIKE ? ORDER BY name", (like, like))
     else:
         students = q("SELECT id, name, reg_number, phone FROM students ORDER BY name")
-
     st.divider()
-    if not students:
-        st.warning(f"No student matches '{search}'.") if search else st.info("The register is empty.")
     for s in students:
         if is_admin:
             c1, c2, c3, c4 = st.columns([4, 4, 1, 1])
@@ -897,9 +935,7 @@ elif page == "👥 Class Register":
                 ex("DELETE FROM students WHERE id=?", (s["id"],))
                 st.rerun()
         else:
-            call_btn = ""
-            if s.get("phone"):
-                call_btn = f" · 📞 [Call {s['phone']}](tel:{s['phone']})"
+            call_btn = f" · 📞 [Call {s['phone']}](tel:{s['phone']})" if s.get("phone") else ""
             st.markdown(f"{s['name']} · {mask_reg(s['reg_number'])}{call_btn}")
 
 # ----------------------------------------------------------- NOTICE BOARD
@@ -913,10 +949,7 @@ elif page == "📌 Notice Board":
                     ex("INSERT INTO notices (message, posted_at) VALUES (?, ?)",
                        (text.strip()[:1000], datetime.now(EAT).strftime("%d %b %Y")))
                     st.rerun()
-                else:
-                    st.warning("Write something first.")
         st.divider()
-
     notices = q("SELECT id, message, posted_at FROM notices ORDER BY id DESC")
     if not notices: st.info("No notices yet.")
     for n in notices:
@@ -950,19 +983,16 @@ elif page == "📚 Resource Vault":
                                (norm_unit(unit_code), title.strip()[:120], up.name, data, me["name"], datetime.now(EAT).strftime("%d %b %Y")))
                             st.success("Saved to vault 🎉")
                             st.rerun()
-
     st.divider()
     units = [r["unit_code"] for r in q("SELECT DISTINCT unit_code FROM resources ORDER BY unit_code")]
     f1, f2 = st.columns(2)
     unit_filter = f1.selectbox("Unit", ["All units"] + units)
     text_filter = f2.text_input("Search title")
-
     sql = "SELECT id, unit_code, title, file_name, uploader, uploaded_at FROM resources WHERE 1=1"
     params = []
     if unit_filter != "All units": sql += " AND unit_code = ?"; params.append(unit_filter)
     if text_filter.strip(): sql += " AND title LIKE ?"; params.append(f"%{text_filter.strip()}%")
     resources = q(sql + " ORDER BY id DESC", tuple(params))
-
     if not resources: st.info("Nothing here yet.")
     for r in resources:
         with st.container(border=True):
@@ -987,12 +1017,10 @@ elif page == "📚 Resource Vault":
 elif page == "💬 Class Forum":
     st.title("💬 Class Q&A Forum")
     st.write("Ask questions, share answers, and help the squad out. 🤝")
-
     if is_admin:
         confirm = st.checkbox("I want to delete ALL questions and replies", key="confirm_clear")
         if st.button("🗑️ Clear all", key="btn_clear_all", disabled=not confirm):
             ex("DELETE FROM replies"); ex("DELETE FROM questions"); st.rerun()
-
     st.divider()
     if require_student():
         with st.form("post_q", clear_on_submit=True):
@@ -1002,13 +1030,8 @@ elif page == "💬 Class Forum":
                     ex("INSERT INTO questions (name, question, reg_number) VALUES (?,?,?)",
                        (me["name"], q_text.strip()[:2000], me["reg"]))
                     st.rerun()
-                elif not q_text.strip():
-                    st.warning("Write your question first.")
-
     st.divider()
-    questions = q("SELECT id, name, question, date FROM questions ORDER BY id DESC LIMIT 15")
-    if not questions: st.info("No questions yet.")
-    for ques in questions:
+    for ques in q("SELECT id, name, question, date FROM questions ORDER BY id DESC LIMIT 15"):
         st.markdown(f"<div class='forum-card'>🗣️ <b>{safe(ques['name'])}</b> asked:<br>{safe(ques['question'])}<div class='meta'>{str(ques['date'])[:10]}</div></div>", unsafe_allow_html=True)
         for rep in q("SELECT reply_name, reply FROM replies WHERE question_id=? ORDER BY id", (ques["id"],)):
             st.markdown(f"<div class='reply-text'>↳ 💬 <b>{safe(rep['reply_name'])}</b>: {safe(rep['reply'])}</div>", unsafe_allow_html=True)
@@ -1033,7 +1056,6 @@ elif page == "💬 Class Forum":
 # --------------------------------------------------------- STUDY GROUPS
 elif page == "📖 Study Groups":
     st.title("📖 Study Group Finder")
-    st.write("Find classmates to study with, or create your own group!")
     if require_student():
         with st.expander("➕ Create a Study Group"):
             with st.form("create_group", clear_on_submit=True):
@@ -1046,9 +1068,6 @@ elif page == "📖 Study Groups":
                            (norm_unit(unit), me["name"], me["reg"], spot.strip()[:100], desc.strip()[:200]))
                         st.success("Study group posted!")
                         st.rerun()
-                    else:
-                        st.error("Unit code and meeting spot required.")
-
     st.divider()
     groups = q("SELECT id, unit_code, creator_name, meeting_spot, description, date FROM study_groups ORDER BY id DESC")
     if not groups: st.info("No study groups yet.")
@@ -1058,7 +1077,6 @@ elif page == "📖 Study Groups":
             st.write(f"**Where:** {g['meeting_spot']}")
             if g['description']: st.write(f"**Details:** {g['description']}")
             st.caption(f"Created by {g['creator_name']} on {str(g['date'])[:10]}")
-            # Group Video Call via Jitsi
             room_name = urllib.parse.quote(f"KirinyagaStatsHub-{g['unit_code']}".replace(" ", "-"))
             st.markdown(f"📹 **[Join Group Video Call for {g['unit_code']}](https://meet.jit.si/{room_name})**", unsafe_allow_html=True)
             if is_admin and st.button("🗑️ Delete Group", key=f"del_group_{g['id']}"):
@@ -1066,7 +1084,6 @@ elif page == "📖 Study Groups":
                 st.rerun()
             with st.expander("💬 Group Mini Chat"):
                 chats = q("SELECT name, message, date FROM group_chat WHERE group_id=? ORDER BY id ASC", (g['id'],))
-                if not chats: st.caption("No messages yet.")
                 for ch in chats:
                     st.markdown(f"<div class='reply-text'><b>{safe(ch['name'])}</b>: {safe(ch['message'])} <span class='meta'>{format_eat_time(ch['date'])}</span></div>", unsafe_allow_html=True)
                 if me:
@@ -1099,12 +1116,10 @@ elif page == "🕵️ Confessions":
                 ex("DELETE FROM confessions WHERE id=?", (c['id'],))
                 st.rerun()
 
-# ---------------------------------------------------- AUTOMATIC GPA / CGPA CALCULATOR (UPGRADE #03)
+# ---------------------------------------------------- AUTOMATIC GPA / CGPA CALCULATOR
 elif page == "🎓 GPA / CGPA Calculator":
     st.title("🎓 Automatic GPA / CGPA Calculator")
-    st.info("🔒 100% Private — only you see your grades. Semester units are pre-set automatically; just pick your grade.")
-
-    # Pre-set Y2S1 units with credits
+    st.info("🔒 100% Private — only you see your grades. Units are pre-set; just choose your grade.")
     SEMESTER_UNITS = [
         ("STA 2243", "Fundamentals of Computer Interactive Stats", 3),
         ("SPM 2302", "Linear Algebra II", 3),
@@ -1114,8 +1129,6 @@ elif page == "🎓 GPA / CGPA Calculator":
         ("STA 2240", "Probability and Statistics II", 3),
     ]
     GRADE_POINTS = {"A": 4.0, "B": 3.0, "C": 2.0, "D": 1.0, "E": 0.0}
-
-    st.subheader("Y2 Semester 1 — Enter your grades only")
     total_points = 0.0
     total_credits = 0
     for i, (code, name, credits) in enumerate(SEMESTER_UNITS):
@@ -1126,11 +1139,9 @@ elif page == "🎓 GPA / CGPA Calculator":
         gp = GRADE_POINTS[grade]
         total_points += gp * credits
         total_credits += credits
-
     if total_credits > 0:
         gpa = total_points / total_credits
         st.success(f"### Your Semester GPA: **{gpa:.2f}** ({total_credits} credits)")
-
     st.divider()
     st.subheader("Cumulative CGPA (add previous semesters)")
     prev_credits = st.number_input("Previous total credits completed", min_value=0, value=0, step=1)
@@ -1139,14 +1150,13 @@ elif page == "🎓 GPA / CGPA Calculator":
         cgpa = (prev_points + total_points) / (prev_credits + total_credits)
         st.info(f"### Your CGPA: **{cgpa:.2f}** (total credits: {prev_credits + total_credits})")
 
-# ------------------------------------------------------- NOTIFICATIONS (UPGRADE #02: From → To + Reply)
+# ------------------------------------------------------- NOTIFICATIONS (CLEAN SYNTAX FIX)
 elif page == "🔔 Notifications":
     st.title("🔔 Notifications")
     st.write("Your recent activity alerts and private messages.")
     if not me:
         st.warning("Please sign in to view your notifications.")
         st.stop()
-
     my_notifs = q("SELECT id, message, date, is_read, pm_id, reply_to_text FROM notifications WHERE user_reg = ? ORDER BY id DESC", (me['reg'],))
     if not my_notifs:
         st.info("You have no notifications yet.")
@@ -1166,19 +1176,20 @@ elif page == "🔔 Notifications":
                 if pm:
                     p = pm[0]
                     pm_time = format_eat_time(p['date'])
-                    st.markdown(f"""
-                    <div class='pm-notif-card'>
-                        <div>{unread_dot} <b>🔒 Private Message</b></div>
-                        <div class='meta' style='margin-top:4px;'>👤 <b>From:</b> {safe(p['sender_name'])} &nbsp;➡️&nbsp; <b>To:</b> {safe(p['receiver_name'])}</div>
-                        {f"<div class='meta' style='margin-top:4px;'>↳ Replying to: <i>\\"{safe(reply_to_text[:80])}\\"</i></div>" if reply_to_text else ""}
-                        <div class='pm-notif-msg'>{safe(p['message'])}</div>
-                        <div class='meta'>🕒 {pm_time}</div>
-                    </div>
-                    """, unsafe_allow_html=True)
+                    reply_html = f"<div class='meta' style='margin-top:4px;'>↳ Replying to: <i>\"{safe(reply_to_text[:80])}\"</i></div>" if reply_to_text else ""
+                    card_html = (
+                        f"<div class='pm-notif-card'>"
+                        f"<div>{unread_dot} <b>🔒 Private Message</b></div>"
+                        f"<div class='meta' style='margin-top:4px;'>👤 <b>From:</b> {safe(p['sender_name'])} &nbsp;➡️&nbsp; <b>To:</b> {safe(p['receiver_name'])}</div>"
+                        f"{reply_html}"
+                        f"<div class='pm-notif-msg'>{safe(p['message'])}</div>"
+                        f"<div class='meta'>🕒 {pm_time}</div>"
+                        f"</div>"
+                    )
+                    st.markdown(card_html, unsafe_allow_html=True)
                     if p.get('audio_data'):
                         st.audio(bytes(p['audio_data']), format="audio/wav")
 
-                    # Reply box with From/To context
                     other_name = p['sender_name'] if p['receiver_reg'] == me['reg'] else p['receiver_name']
                     other_reg = p['sender_reg'] if p['receiver_reg'] == me['reg'] else p['receiver_reg']
                     with st.form(f"notif_reply_{n['id']}", clear_on_submit=True):
@@ -1207,7 +1218,7 @@ elif page == "🔔 Notifications":
                     st.markdown(f"{unread_dot} **{msg}**" if not n['is_read'] else f"⚪ {msg}")
                     st.caption(f"Received on {n['date'].strftime('%Y-%m-%d %I:%M %p')}")
 
-# -------------------------------------------------------------- LIVE CHAT (with Voice Note + Handwriting)
+# -------------------------------------------------------------- LIVE CHAT
 elif page == "⚡ Live Chat":
     st.title("⚡ Live Chat Room")
     if is_admin and st.button("🗑️ Clear AM chat history", type="primary", key="btn_clear_chat"):
@@ -1279,7 +1290,6 @@ elif page == "🎓 My Dashboard":
         st.warning("Please sign in from the sidebar.")
         st.stop()
     st.markdown(f"<h1>Welcome back, {me['name'].split()[0]}! 👋</h1>", unsafe_allow_html=True)
-    st.write("Here is a summary of your activity.")
     my_questions = q("SELECT COUNT(*) as c FROM questions WHERE reg_number = ?", (me['reg'],))[0]['c']
     my_groups = q("SELECT COUNT(*) as c FROM study_groups WHERE creator_reg = ?", (me['reg'],))[0]['c']
     my_resources = q("SELECT COUNT(*) as c FROM resources WHERE uploader = ?", (me['name'],))[0]['c']
@@ -1294,16 +1304,11 @@ elif page == "📊 Admin Analytics":
         st.error("⛔ Access Denied.")
         st.stop()
     st.title("📊 Admin Analytics Dashboard")
-    total_students = q("SELECT COUNT(*) as c FROM students")[0]['c']
-    total_questions = q("SELECT COUNT(*) as c FROM questions")[0]['c']
-    total_replies = q("SELECT COUNT(*) as c FROM replies")[0]['c']
-    total_resources = q("SELECT COUNT(*) as c FROM resources")[0]['c']
     col1, col2, col3, col4 = st.columns(4)
-    col1.metric("Students", total_students)
-    col2.metric("Questions", total_questions)
-    col3.metric("Replies", total_replies)
-    col4.metric("Resources", total_resources)
-
+    col1.metric("Students", q("SELECT COUNT(*) as c FROM students")[0]['c'])
+    col2.metric("Questions", q("SELECT COUNT(*) as c FROM questions")[0]['c'])
+    col3.metric("Replies", q("SELECT COUNT(*) as c FROM replies")[0]['c'])
+    col4.metric("Resources", q("SELECT COUNT(*) as c FROM resources")[0]['c'])
     st.divider()
     st.subheader("📣 Broadcast a Notification")
     with st.form("broadcast_form", clear_on_submit=True):
@@ -1339,7 +1344,6 @@ elif page == "🧮 Timetable Editor":
                    (day, time_str.strip(), norm_unit(code), name.strip(), venue.strip(), int(start_h), int(start_m)))
                 st.success("Lecture added!")
                 st.rerun()
-
     st.divider()
     for r in q("SELECT id, day_name, time_str, unit_code, unit_name, venue FROM timetable_lectures ORDER BY day_name, start_h, start_m"):
         c1, c2 = st.columns([5, 1])
