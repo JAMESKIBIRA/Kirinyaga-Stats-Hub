@@ -18,7 +18,7 @@ from datetime import datetime, timezone, timedelta
 st.set_page_config(page_title="Kirinyaga Stats Hub", page_icon="🎄",
                    layout="wide", initial_sidebar_state="expanded")
 
-EAT = timezone(timedelta(hours=3))  # Kenya time
+EAT = timezone(timedelta(hours=3))
 MAX_UPLOAD_MB = 15
 PIN_ITERATIONS = 600_000
 POST_COOLDOWN_SEC = 5
@@ -27,7 +27,7 @@ POST_COOLDOWN_SEC = 5
 if "dark_mode" not in st.session_state:
     st.session_state.dark_mode = False
 if "christmas_mode" not in st.session_state:
-    st.session_state.christmas_mode = True  # ON by default for Christmas
+    st.session_state.christmas_mode = True
 
 dark_mode = st.sidebar.toggle("🌙 Dark Mode", value=st.session_state.dark_mode, key="dark_mode_toggle")
 st.session_state.dark_mode = dark_mode
@@ -39,7 +39,6 @@ st.session_state.christmas_mode = christmas_mode
 if christmas_mode:
     st.markdown("""
     <style>
-        /* Snowflake animation overlay */
         .snowflake {
             position: fixed;
             top: -10px;
@@ -171,7 +170,6 @@ if dark_mode:
             border: 1px solid #30363D !important;
         }
 
-        /* --- DARK MODE ALERTS --- */
         [data-testid="stAlert"] {
             border-radius: 10px !important;
             border-width: 1px !important;
@@ -1150,13 +1148,14 @@ elif page == "🎓 GPA / CGPA Calculator":
         cgpa = (prev_points + total_points) / (prev_credits + total_credits)
         st.info(f"### Your CGPA: **{cgpa:.2f}** (total credits: {prev_credits + total_credits})")
 
-# ------------------------------------------------------- NOTIFICATIONS (CLEAN SYNTAX FIX)
+# ------------------------------------------------------- NOTIFICATIONS (FIXED FOR ALL OLD & NEW PMs)
 elif page == "🔔 Notifications":
     st.title("🔔 Notifications")
     st.write("Your recent activity alerts and private messages.")
     if not me:
         st.warning("Please sign in to view your notifications.")
         st.stop()
+
     my_notifs = q("SELECT id, message, date, is_read, pm_id, reply_to_text FROM notifications WHERE user_reg = ? ORDER BY id DESC", (me['reg'],))
     if not my_notifs:
         st.info("You have no notifications yet.")
@@ -1170,49 +1169,73 @@ elif page == "🔔 Notifications":
             unread_dot = "🔵" if not n['is_read'] else "⚪"
             pm_id = n.get('pm_id')
             reply_to_text = n.get('reply_to_text') or ""
+            is_pm_related = ("private message" in msg.lower())
 
+            pm = None
             if pm_id:
-                pm = q("SELECT id, sender_name, sender_reg, receiver_name, receiver_reg, message, audio_data, date FROM private_messages WHERE id = ?", (pm_id,))
-                if pm:
-                    p = pm[0]
-                    pm_time = format_eat_time(p['date'])
-                    reply_html = f"<div class='meta' style='margin-top:4px;'>↳ Replying to: <i>\"{safe(reply_to_text[:80])}\"</i></div>" if reply_to_text else ""
-                    card_html = (
-                        f"<div class='pm-notif-card'>"
-                        f"<div>{unread_dot} <b>🔒 Private Message</b></div>"
-                        f"<div class='meta' style='margin-top:4px;'>👤 <b>From:</b> {safe(p['sender_name'])} &nbsp;➡️&nbsp; <b>To:</b> {safe(p['receiver_name'])}</div>"
-                        f"{reply_html}"
-                        f"<div class='pm-notif-msg'>{safe(p['message'])}</div>"
-                        f"<div class='meta'>🕒 {pm_time}</div>"
-                        f"</div>"
-                    )
-                    st.markdown(card_html, unsafe_allow_html=True)
-                    if p.get('audio_data'):
-                        st.audio(bytes(p['audio_data']), format="audio/wav")
+                rows = q("SELECT id, sender_name, sender_reg, receiver_name, receiver_reg, message, audio_data, date FROM private_messages WHERE id = ?", (pm_id,))
+                if rows:
+                    pm = rows[0]
 
-                    other_name = p['sender_name'] if p['receiver_reg'] == me['reg'] else p['receiver_name']
-                    other_reg = p['sender_reg'] if p['receiver_reg'] == me['reg'] else p['receiver_reg']
-                    with st.form(f"notif_reply_{n['id']}", clear_on_submit=True):
-                        st.caption(f"↳ Replying to **{other_name}** (From: You → To: {other_name})")
-                        reply_text = st.text_input("Reply privately", placeholder=f"Reply to {other_name}...", key=f"nr_{n['id']}")
-                        if st.form_submit_button("Send Reply 🔒"):
-                            if reply_text.strip() and check_cooldown():
-                                ex(
-                                    "INSERT INTO private_messages (sender_name, sender_reg, receiver_name, receiver_reg, message, date) "
-                                    "VALUES (?,?,?,?,?,?)",
-                                    (me["name"], me["reg"], other_name, other_reg, reply_text.strip()[:500], datetime.now(EAT)),
-                                )
-                                new_pm = q("SELECT id FROM private_messages WHERE sender_reg=? AND receiver_reg=? ORDER BY id DESC LIMIT 1",
-                                           (me["reg"], other_reg))
-                                new_pm_id = new_pm[0]['id'] if new_pm else None
-                                ex("INSERT INTO notifications (user_reg, message, date, pm_id, reply_to_text) VALUES (?,?,?,?,?)",
-                                   (other_reg, f"{me['name']} replied to your private message.", datetime.now(EAT), new_pm_id, p['message'][:200]))
-                                st.rerun()
-                            elif not reply_text.strip():
-                                st.warning("Write a reply first.")
+            # Fallback for OLD notifications with pm_id = NULL
+            if not pm and is_pm_related:
+                if "replied to your private message" in msg.lower():
+                    replier = msg.split(" replied")[0].strip()
+                    rows = q(
+                        "SELECT id, sender_name, sender_reg, receiver_name, receiver_reg, message, audio_data, date "
+                        "FROM private_messages WHERE receiver_reg = ? AND sender_name = ? ORDER BY id DESC LIMIT 1",
+                        (me['reg'], replier),
+                    )
+                    if rows:
+                        pm = rows[0]
                 else:
-                    with st.container(border=True):
-                        st.write(f"{unread_dot} **{msg}**")
+                    sender_part = msg.split(" sent you")[0].strip()
+                    rows = q(
+                        "SELECT id, sender_name, sender_reg, receiver_name, receiver_reg, message, audio_data, date "
+                        "FROM private_messages WHERE receiver_reg = ? AND sender_name = ? ORDER BY id DESC LIMIT 1",
+                        (me['reg'], sender_part),
+                    )
+                    if rows:
+                        pm = rows[0]
+
+            if pm:
+                p = pm
+                pm_time = format_eat_time(p['date'])
+                reply_html = f"<div class='meta' style='margin-top:4px;'>↳ Replying to: <i>\"{safe(reply_to_text[:80])}\"</i></div>" if reply_to_text else ""
+                card_html = (
+                    f"<div class='pm-notif-card'>"
+                    f"<div>{unread_dot} <b>🔒 Private Message</b></div>"
+                    f"<div class='meta' style='margin-top:4px;'>👤 <b>From:</b> {safe(p['sender_name'])} &nbsp;➡️&nbsp; <b>To:</b> {safe(p['receiver_name'])}</div>"
+                    f"{reply_html}"
+                    f"<div class='pm-notif-msg'>{safe(p['message'])}</div>"
+                    f"<div class='meta'>🕒 {pm_time}</div>"
+                    f"</div>"
+                )
+                st.markdown(card_html, unsafe_allow_html=True)
+                if p.get('audio_data'):
+                    st.audio(bytes(p['audio_data']), format="audio/wav")
+
+                other_name = p['sender_name'] if p['receiver_reg'] == me['reg'] else p['receiver_name']
+                other_reg = p['sender_reg'] if p['receiver_reg'] == me['reg'] else p['receiver_reg']
+
+                with st.form(f"notif_reply_{n['id']}", clear_on_submit=True):
+                    st.caption(f"↳ Replying to **{other_name}** (From: You → To: {other_name})")
+                    reply_text = st.text_input("Reply privately", placeholder=f"Reply to {other_name}...", key=f"nr_{n['id']}")
+                    if st.form_submit_button("Send Reply 🔒"):
+                        if reply_text.strip() and check_cooldown():
+                            ex(
+                                "INSERT INTO private_messages (sender_name, sender_reg, receiver_name, receiver_reg, message, date) "
+                                "VALUES (?,?,?,?,?,?)",
+                                (me["name"], me["reg"], other_name, other_reg, reply_text.strip()[:500], datetime.now(EAT)),
+                            )
+                            new_pm = q("SELECT id FROM private_messages WHERE sender_reg=? AND receiver_reg=? ORDER BY id DESC LIMIT 1",
+                                       (me["reg"], other_reg))
+                            new_pm_id = new_pm[0]['id'] if new_pm else None
+                            ex("INSERT INTO notifications (user_reg, message, date, pm_id, reply_to_text) VALUES (?,?,?,?,?)",
+                               (other_reg, f"{me['name']} replied to your private message.", datetime.now(EAT), new_pm_id, p['message'][:200]))
+                            st.rerun()
+                        elif not reply_text.strip():
+                            st.warning("Write a reply first.")
             else:
                 with st.container(border=True):
                     st.markdown(f"{unread_dot} **{msg}**" if not n['is_read'] else f"⚪ {msg}")
