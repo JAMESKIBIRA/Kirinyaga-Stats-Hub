@@ -14,16 +14,108 @@ import urllib.parse
 from contextlib import closing
 from datetime import datetime, timezone, timedelta
 
-# ---------------------------------------------------------------- 1. CONFIG
-st.set_page_config(page_title="Kirinyaga Stats Hub", page_icon="🎄",
-                   layout="wide", initial_sidebar_state="expanded")
+# =====================================================================
+# 1. CONFIG
+# =====================================================================
+st.set_page_config(
+    page_title="Kirinyaga Stats Hub",
+    page_icon="🎄",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 
 EAT = timezone(timedelta(hours=3))
 MAX_UPLOAD_MB = 15
 PIN_ITERATIONS = 600_000
 POST_COOLDOWN_SEC = 5
 
-# --- Theme & Christmas & Bible Verse State ---
+# =====================================================================
+# 2. SAFE HELPERS (defined BEFORE any use)
+# =====================================================================
+def safe(text):
+    return html.escape(str(text)).replace("\n", "<br>")
+
+def render_markdown_clean(text):
+    t = html.escape(str(text)).replace("\n", "<br>")
+    t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
+    return t
+
+def hash_pin(pin, salt_hex, iterations=PIN_ITERATIONS):
+    return hashlib.pbkdf2_hmac("sha256", pin.encode(), bytes.fromhex(salt_hex), iterations).hex()
+
+def verify_pin(pin, salt_hex, stored_hash):
+    if hmac.compare_digest(hash_pin(pin, salt_hex, PIN_ITERATIONS), stored_hash):
+        return True, False
+    if hmac.compare_digest(hash_pin(pin, salt_hex, 100_000), stored_hash):
+        return True, True
+    return False, False
+
+def valid_pin(pin):
+    return pin.isdigit() and 4 <= len(pin) <= 6
+
+def norm_reg(s):
+    return re.sub(r"\s+", "", s.strip().upper())
+
+def mask_reg(reg):
+    parts = reg.split("/")
+    if len(parts) == 4:
+        return f"{parts[0]}/{parts[1]}/•••••/{parts[3]}"
+    return reg
+
+def require_student():
+    me = st.session_state.student
+    if not me:
+        st.info("🎓 Sign in from the sidebar with your reg number and PIN.")
+    return me
+
+def go(page_name):
+    st.session_state.page = page_name
+
+def format_eat_time(dt_val):
+    if dt_val is None:
+        return ""
+    if isinstance(dt_val, str):
+        try:
+            dt_val = datetime.fromisoformat(dt_val)
+        except Exception:
+            return dt_val
+    if dt_val.tzinfo is None:
+        dt_val = dt_val.replace(tzinfo=timezone.utc).astimezone(EAT)
+    else:
+        dt_val = dt_val.astimezone(EAT)
+    return dt_val.strftime("%I:%M %p").lstrip("0")
+
+def check_cooldown():
+    last = st.session_state.get("last_post_ts", 0)
+    if time.time() - last < POST_COOLDOWN_SEC:
+        remaining = int(POST_COOLDOWN_SEC - (time.time() - last))
+        st.warning(f"⏳ Slow down! Try again in {remaining}s.")
+        return False
+    st.session_state["last_post_ts"] = time.time()
+    return True
+
+def render_pdf_preview(file_bytes, file_name):
+    if file_name.lower().endswith(".pdf"):
+        b64 = base64.b64encode(file_bytes).decode("utf-8")
+        st.markdown(
+            f'<iframe src="data:application/pdf;base64,{b64}" width="100%" height="500" '
+            f'style="border:1px solid #444; border-radius:8px;" type="application/pdf"></iframe>',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.caption("Preview available for PDF files only — use Download for DOCX.")
+
+def wa_share_link(text):
+    return "https://wa.me/?text=" + urllib.parse.quote(text)
+
+def norm_unit(s):
+    s = re.sub(r"\s+", "", s.strip().upper())
+    m = re.match(r"^([A-Z]{2,4})(\d{3,4})$", s)
+    return f"{m.group(1)} {m.group(2)}" if m else s
+
+# =====================================================================
+# 3. THEME + CHRISTMAS STATE
+# =====================================================================
 if "dark_mode" not in st.session_state:
     st.session_state.dark_mode = False
 if "christmas_mode" not in st.session_state:
@@ -40,52 +132,35 @@ st.session_state.christmas_mode = christmas_mode
 show_verse = st.sidebar.toggle("📖 Daily Bible Verse", value=st.session_state.show_verse, key="verse_toggle")
 st.session_state.show_verse = show_verse
 
-# --- Mobile-friendly sidebar toggle (always applied) ---
+# =====================================================================
+# 4. MOBILE SIDEBAR + CHRISTMAS BANNER
+# =====================================================================
 st.markdown("""
 <style>
     [data-testid="collapsedControl"] {
-        top: 22px !important;
-        left: 18px !important;
-        z-index: 99999 !important;
-        background: rgba(74, 144, 226, 0.95) !important;
-        border-radius: 50% !important;
-        padding: 10px !important;
-        border: 2px solid white !important;
+        top: 22px !important; left: 18px !important; z-index: 99999 !important;
+        background: rgba(74, 144, 226, 0.95) !important; border-radius: 50% !important;
+        padding: 10px !important; border: 2px solid white !important;
         box-shadow: 0 4px 12px rgba(0,0,0,0.35) !important;
     }
     [data-testid="collapsedControl"] svg {
-        color: white !important;
-        fill: white !important;
-        width: 22px !important;
-        height: 22px !important;
+        color: white !important; fill: white !important;
+        width: 22px !important; height: 22px !important;
     }
     @media (max-width: 640px) {
         [data-testid="collapsedControl"] {
-            top: 16px !important;
-            left: 12px !important;
-            padding: 12px !important;
+            top: 16px !important; left: 12px !important; padding: 12px !important;
         }
     }
 </style>
 """, unsafe_allow_html=True)
 
-# --- Christmas Mode: Falling Snow + Festive Banner ---
 if christmas_mode:
     st.markdown("""
     <style>
-        .snowflake {
-            position: fixed; top: -10px; color: white; font-size: 1.2em;
-            pointer-events: none; z-index: 9999; animation: fall linear infinite;
-        }
+        .snowflake { position: fixed; top: -10px; color: white; font-size: 1.2em; pointer-events: none; z-index: 9999; animation: fall linear infinite; }
         @keyframes fall { to { transform: translateY(105vh); } }
-        .xmas-banner {
-            background: linear-gradient(90deg, #b91c1c 0%, #15803d 50%, #b91c1c 100%);
-            color: #fff !important; text-align: center;
-            padding: 10px 15px; border-radius: 12px;
-            font-weight: 800; font-size: 16px; letter-spacing: 0.5px;
-            box-shadow: 0 4px 14px rgba(0,0,0,0.25); margin-bottom: 14px;
-            border: 2px solid #fde047;
-        }
+        .xmas-banner { background: linear-gradient(90deg, #b91c1c 0%, #15803d 50%, #b91c1c 100%); color: #fff !important; text-align: center; padding: 10px 15px; border-radius: 12px; font-weight: 800; font-size: 16px; letter-spacing: 0.5px; box-shadow: 0 4px 14px rgba(0,0,0,0.25); margin-bottom: 14px; border: 2px solid #fde047; }
     </style>
     <div class="xmas-banner">
         🎄✨ Merry Christmas from Kirinyaga Stats Hub! ✨🎄<br>
@@ -110,7 +185,9 @@ if christmas_mode:
     </script>
     """, unsafe_allow_html=True)
 
-# --- Theme CSS ---
+# =====================================================================
+# 5. THEME CSS
+# =====================================================================
 if dark_mode:
     st.markdown("""
     <style>
@@ -145,8 +222,12 @@ if dark_mode:
         [data-testid="stSidebar"] * { color: #FAFAFA !important; }
         [data-testid="stSidebar"] [data-testid="stExpander"] { background-color: #161B22 !important; border: 1px solid #30363D !important; border-radius: 10px !important; }
         [data-testid="stSidebar"] [data-testid="stExpander"] summary { color: #FAFAFA !important; font-weight: 600 !important; }
-        [data-testid="stSidebar"] [data-testid="stExpander"] p, [data-testid="stSidebar"] [data-testid="stExpander"] label, [data-testid="stSidebar"] [data-testid="stExpander"] small, [data-testid="stSidebar"] [data-testid="stExpander"] span { color: #FAFAFA !important; }
-        [data-testid="stSidebar"] [data-testid="stCaptionContainer"] *, [data-testid="stSidebar"] small { color: #9CA3AF !important; }
+        [data-testid="stSidebar"] [data-testid="stExpander"] p,
+        [data-testid="stSidebar"] [data-testid="stExpander"] label,
+        [data-testid="stSidebar"] [data-testid="stExpander"] small,
+        [data-testid="stSidebar"] [data-testid="stExpander"] span { color: #FAFAFA !important; }
+        [data-testid="stSidebar"] [data-testid="stCaptionContainer"] *,
+        [data-testid="stSidebar"] small { color: #9CA3AF !important; }
         [data-testid="stSidebar"] input { background-color: #0D1117 !important; color: #FAFAFA !important; border: 1px solid #30363D !important; }
         [data-testid="stAlert"] { border-radius: 10px !important; border-width: 1px !important; border-style: solid !important; }
         [data-testid="stAlert"]:has(svg[title="Info"]), [data-testid="stAlert"][kind="info"] { background-color: #161B22 !important; border-color: #30363D !important; }
@@ -196,7 +277,9 @@ else:
     </style>
     """, unsafe_allow_html=True)
 
-# --- Daily Bible Verse list ---
+# =====================================================================
+# 6. DAILY BIBLE VERSE
+# =====================================================================
 BIBLE_VERSES = [
     ("For I know the plans I have for you, declares the Lord, plans to prosper you and not to harm you, plans to give you hope and a future.", "Jeremiah 29:11"),
     ("I can do all things through Christ who strengthens me.", "Philippians 4:13"),
@@ -224,7 +307,6 @@ def get_daily_verse():
     day_of_year = datetime.now(EAT).timetuple().tm_yday
     return BIBLE_VERSES[day_of_year % len(BIBLE_VERSES)]
 
-# --- Daily Bible Verse widget (shown at top if enabled) ---
 if st.session_state.show_verse:
     v_text, v_ref = get_daily_verse()
     st.markdown(f"""
@@ -235,7 +317,9 @@ if st.session_state.show_verse:
     </div>
     """, unsafe_allow_html=True)
 
-# ------------------------------------------------------------- 2. DATABASE
+# =====================================================================
+# 7. DATABASE CONNECTION + QUERY HELPERS
+# =====================================================================
 def db():
     try:
         url = st.secrets["DATABASE_URL"]
@@ -251,10 +335,8 @@ def db():
                 st.stop()
             time.sleep(2)
 
-
 def _fix(sql):
     return sql.replace("?", "%s").replace(" LIKE ", " ILIKE ")
-
 
 def q(sql, params=()):
     try:
@@ -265,7 +347,6 @@ def q(sql, params=()):
     except psycopg2.Error as e:
         st.error(f"Database read error: {e}")
         return []
-
 
 def ex(sql, params=()):
     try:
@@ -278,13 +359,9 @@ def ex(sql, params=()):
         st.error(f"Database write error: {e}")
         return False
 
-
-def norm_unit(s):
-    s = re.sub(r"\s+", "", s.strip().upper())
-    m = re.match(r"^([A-Z]{2,4})(\d{3,4})$", s)
-    return f"{m.group(1)} {m.group(2)}" if m else s
-
-
+# =====================================================================
+# 8. INIT DATABASE SCHEMA
+# =====================================================================
 def init_db():
     with closing(db()) as conn:
         with conn.cursor() as cur:
@@ -319,94 +396,21 @@ def init_db():
                     cur.execute(alter)
                 except Exception:
                     pass
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_students_reg ON students(reg_number)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_questions_reg ON questions(reg_number)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_replies_qid ON replies(question_id)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_notifications_reg ON notifications(user_reg)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_pm_sender ON private_messages(sender_reg)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_pm_receiver ON private_messages(receiver_reg)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_attendance_date ON attendance(date)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_saved_reg ON saved_resources(user_reg)")
         conn.commit()
-
 
 init_db()
 
-
-# ------------------------------------------------------------- 3. HELPERS
-def safe(text):
-    return html.escape(str(text)).replace("\n", "<br>")
-
-
-def render_markdown_clean(text):
-    t = html.escape(str(text)).replace("\n", "<br>")
-    t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
-    return t
-
-
-def hash_pin(pin, salt_hex, iterations=PIN_ITERATIONS):
-    return hashlib.pbkdf2_hmac("sha256", pin.encode(), bytes.fromhex(salt_hex), iterations).hex()
-
-
-def verify_pin(pin, salt_hex, stored_hash):
-    if hmac.compare_digest(hash_pin(pin, salt_hex, PIN_ITERATIONS), stored_hash):
-        return True, False
-    if hmac.compare_digest(hash_pin(pin, salt_hex, 100_000), stored_hash):
-        return True, True
-    return False, False
-
-
-def valid_pin(pin):
-    return pin.isdigit() and 4 <= len(pin) <= 6
-
-
-def norm_reg(s):
-    return re.sub(r"\s+", "", s.strip().upper())
-
-
-def mask_reg(reg):
-    parts = reg.split("/")
-    if len(parts) == 4:
-        return f"{parts[0]}/{parts[1]}/•••••/{parts[3]}"
-    return reg
-
-
-def require_student():
-    me = st.session_state.student
-    if not me:
-        st.info("🎓 Sign in from the sidebar with your reg number and PIN.")
-    return me
-
-
-def go(page_name):
-    st.session_state.page = page_name
-
-
-def format_eat_time(dt_val):
-    if dt_val is None:
-        return ""
-    if isinstance(dt_val, str):
-        try:
-            dt_val = datetime.fromisoformat(dt_val)
-        except Exception:
-            return dt_val
-    if dt_val.tzinfo is None:
-        dt_val = dt_val.replace(tzinfo=timezone.utc).astimezone(EAT)
-    else:
-        dt_val = dt_val.astimezone(EAT)
-    return dt_val.strftime("%I:%M %p").lstrip("0")
-
-
-def check_cooldown():
-    last = st.session_state.get("last_post_ts", 0)
-    if time.time() - last < POST_COOLDOWN_SEC:
-        remaining = int(POST_COOLDOWN_SEC - (time.time() - last))
-        st.warning(f"⏳ Slow down! Try again in {remaining}s.")
-        return False
-    st.session_state["last_post_ts"] = time.time()
-    return True
-
-
-def render_pdf_preview(file_bytes, file_name):
-    if file_name.lower().endswith(".pdf"):
-        b64 = base64.b64encode(file_bytes).decode("utf-8")
-        st.markdown(f'<iframe src="data:application/pdf;base64,{b64}" width="100%" height="500" style="border:1px solid #444; border-radius:8px;" type="application/pdf"></iframe>', unsafe_allow_html=True)
-    else:
-        st.caption("Preview available for PDF files only — use Download for DOCX.")
-
-
+# =====================================================================
+# 9. TIMETABLE + LECTURE ALARM
+# =====================================================================
 TIMETABLE = {
     "Monday": [],
     "Tuesday": [
@@ -424,7 +428,6 @@ TIMETABLE = {
     ],
 }
 
-
 def get_timetable():
     rows = q("SELECT day_name, time_str, unit_code, unit_name, venue, start_h, start_m FROM timetable_lectures")
     if not rows:
@@ -435,7 +438,6 @@ def get_timetable():
             (r["time_str"], r["unit_code"], r["unit_name"], r["venue"], r["start_h"], r["start_m"])
         )
     return tt
-
 
 def check_upcoming_lecture_alarm():
     now = datetime.now(EAT)
@@ -448,7 +450,6 @@ def check_upcoming_lecture_alarm():
             mins, secs = divmod(int(diff.total_seconds()), 60)
             return {"code": code, "name": name, "venue": venue, "time_str": time_str, "mins": mins, "secs": secs}
     return None
-
 
 def auto_alarm_component():
     st.components.v1.html("""
@@ -517,12 +518,12 @@ def auto_alarm_component():
     </script>
     """, height=0)
 
-
-# --------------------------------------------------- 4. SESSION + SIDEBAR
+# =====================================================================
+# 10. SESSION + SIDEBAR
+# =====================================================================
 for key, default in [("is_admin", False), ("student", None), ("page", "🏠 Home"),
                      ("admin_fails", 0), ("admin_locked_until", 0.0), ("pin_fails", 0),
-                     ("last_post_ts", 0.0), ("search_term", ""),
-                     ("cgpa_semesters", [{"name": "Y2S1", "grades": ["A", "A", "A", "A", "A", "A"]}])]:
+                     ("last_post_ts", 0.0), ("search_term", "")]:
     if key not in st.session_state:
         st.session_state[key] = default
 
@@ -545,7 +546,7 @@ PAGES = [
     "🎓 GPA / CGPA Calculator", "📝 My Notes", "📅 Exams",
     notif_label, "⚡ Live Chat", "🖼️ My Profile",
     "🏆 Leaderboard", "🧮 Timetable Editor", "🧹 Admin Cleanup",
-    "📊 Admin Analytics", "📋 Attendance Report"
+    "📊 Admin Analytics", "📋 Attendance Report", "🔍 Search Results"
 ]
 
 with st.sidebar:
@@ -629,6 +630,8 @@ with st.sidebar:
     st.divider()
 
     for p in PAGES:
+        if p == "🔍 Search Results":
+            continue
         if "Notifications" in p:
             if st.button(p, use_container_width=True, key="nav_notifications"):
                 go("🔔 Notifications")
@@ -657,7 +660,11 @@ if page in ("🏠 Home", "📅 Timetable"):
         </div>
         """, unsafe_allow_html=True)
 
-# ------------------------------------------------------------------ HOME
+# =====================================================================
+# 11. PAGES
+# =====================================================================
+
+# ---------- HOME ----------
 if page == "🏠 Home":
     greeting = "🎄 Merry Christmas, Kirinyaga Stats Hub! 🎅" if christmas_mode else "Welcome to the Kirinyaga Stats Hub! 📊"
     st.markdown(f"<h1 style='text-align: center;'>{greeting}</h1>", unsafe_allow_html=True)
@@ -686,6 +693,15 @@ if page == "🏠 Home":
     else:
         st.info("👋 Welcome! Check the timetable or ask a question in the forum.")
 
+    upcoming = q("SELECT unit_code, title, exam_date, location FROM exams WHERE exam_date > NOW() ORDER BY exam_date ASC LIMIT 3")
+    st.subheader("📅 Upcoming Exams & CATs")
+    if not upcoming:
+        st.caption("No upcoming exams added yet.")
+    else:
+        for e in upcoming:
+            edt = e["exam_date"].astimezone(EAT)
+            st.markdown(f"**{e['unit_code']}** · {e['title']} — 📅 {edt.strftime('%d %b %Y, %I:%M %p')} 📍 {e['location'] or 'TBC'}")
+
     c1, c2, c3 = st.columns(3)
     with c1:
         st.markdown("<div class='home-card-1'><h3>📅 Timetable</h3><p>Daily classes, venues and times, with today highlighted.</p></div>", unsafe_allow_html=True)
@@ -701,7 +717,7 @@ if page == "🏠 Home":
     st.subheader("🔗 Share the app")
     st.code("https://kirinyaga-stats-james.streamlit.app", language="text")
 
-# ------------------------------------------------------------- GLOBAL SEARCH RESULTS
+# ---------- GLOBAL SEARCH ----------
 elif page == "🔍 Search Results":
     term = st.session_state.get("search_term", "")
     st.title(f"🔍 Search results for: **{term}**")
@@ -735,7 +751,7 @@ elif page == "🔍 Search Results":
     if not res: st.caption("No matching study groups.")
     for g in res: st.markdown(f"- **{g['unit_code']}** · {g['meeting_spot']} — {g['description'] or ''}")
 
-# ------------------------------------------------------------- TIMETABLE
+# ---------- TIMETABLE ----------
 elif page == "📅 Timetable":
     st.title("📅 Class Timetable")
     st.write("**Stage: Y2.S1 (August - December 2026/2027)**")
@@ -775,7 +791,7 @@ elif page == "📅 Timetable":
                 count = q("SELECT COUNT(*) as c FROM attendance WHERE lecture_code=? AND date=?", (code, today_date))[0]['c']
                 st.caption(f"👥 {count} classmate(s) marked attending {code} today")
 
-# ------------------------------------------------------------- LECTURES
+# ---------- LECTURES ----------
 elif page == "📄 Lectures":
     st.title("📄 Lectures — BPs & Wallpapers")
     st.write("Upload permits of **BPs (wallpapers)** and lecture materials shared by the class.")
@@ -842,7 +858,7 @@ elif page == "📄 Lectures":
                 if st.session_state.get(f"show_bp_{bp['id']}"):
                     render_pdf_preview(blob, bp["file_name"])
 
-# -------------------------------------------------------- CLASS REGISTER
+# ---------- CLASS REGISTER ----------
 elif page == "👥 Class Register":
     st.title("👥 Class Register")
     st.write("Official list of students in the BSc Statistics class.")
@@ -892,7 +908,7 @@ elif page == "👥 Class Register":
             call_btn = f" · 📞 [Call {s['phone']}](tel:{s['phone']})" if s.get("phone") else ""
             st.markdown(f"{s['name']} · {mask_reg(s['reg_number'])}{call_btn}")
 
-# ----------------------------------------------------------- NOTICE BOARD
+# ---------- NOTICE BOARD ----------
 elif page == "📌 Notice Board":
     st.title("📌 Notice Board")
     if is_admin:
@@ -916,7 +932,7 @@ elif page == "📌 Notice Board":
             ex("DELETE FROM notices WHERE id=?", (n["id"],))
             st.rerun()
 
-# --------------------------------------------------------- RESOURCE VAULT
+# ---------- RESOURCE VAULT ----------
 elif page == "📚 Resource Vault":
     st.title("📚 Resource Vault")
     st.write("Past papers, notes and modules shared by the class.")
@@ -982,7 +998,7 @@ elif page == "📚 Resource Vault":
                 ex("DELETE FROM resources WHERE id=?", (r["id"],))
                 st.rerun()
 
-# ------------------------------------------------------------ CLASS FORUM
+# ---------- CLASS FORUM ----------
 elif page == "💬 Class Forum":
     st.title("💬 Class Q&A Forum")
     st.write("Ask questions, share answers, and help the squad out. 🤝")
@@ -1022,7 +1038,7 @@ elif page == "💬 Class Forum":
                 ex("DELETE FROM questions WHERE id=?", (ques["id"],))
                 st.rerun()
 
-# --------------------------------------------------------- STUDY GROUPS
+# ---------- STUDY GROUPS ----------
 elif page == "📖 Study Groups":
     st.title("📖 Study Group Finder")
     if require_student():
@@ -1064,7 +1080,7 @@ elif page == "📖 Study Groups":
                                    (g['id'], me['name'], me['reg'], gmsg.strip()[:500], datetime.now(EAT)))
                                 st.rerun()
 
-# ---------------------------------------------------- ANONYMOUS CONFESSIONS
+# ---------- CONFESSIONS ----------
 elif page == "🕵️ Confessions":
     st.title("🕵️ Anonymous Confessions")
     if require_student():
@@ -1085,7 +1101,7 @@ elif page == "🕵️ Confessions":
                 ex("DELETE FROM confessions WHERE id=?", (c['id'],))
                 st.rerun()
 
-# ---------------------------------------------------- AUTOMATIC GPA / CGPA
+# ---------- GPA / CGPA ----------
 elif page == "🎓 GPA / CGPA Calculator":
     st.title("🎓 Automatic GPA / CGPA Calculator")
     st.info("🔒 100% Private — only you see your grades. Units are pre-set; just choose your grade.")
@@ -1119,7 +1135,7 @@ elif page == "🎓 GPA / CGPA Calculator":
         cgpa = (prev_points + total_points) / (prev_credits + total_credits)
         st.info(f"### Your CGPA: **{cgpa:.2f}** (total credits: {prev_credits + total_credits})")
 
-# ---------------------------------------------------- PRIVATE STUDY NOTES
+# ---------- PERSONAL NOTES ----------
 elif page == "📝 My Notes":
     if not me:
         st.warning("Please sign in to view your private notes.")
@@ -1153,7 +1169,7 @@ elif page == "📝 My Notes":
             ex("DELETE FROM personal_notes WHERE id=?", (note['id'],))
             st.rerun()
 
-# ---------------------------------------------------- EXAMS MANAGER
+# ---------- EXAMS ----------
 elif page == "📅 Exams":
     st.title("📅 Exams & CATs")
     if is_admin:
@@ -1181,7 +1197,7 @@ elif page == "📅 Exams":
             ex("DELETE FROM exams WHERE id=?", (e['id'],))
             st.rerun()
 
-# ------------------------------------------------------- NOTIFICATIONS
+# ---------- NOTIFICATIONS ----------
 elif page == "🔔 Notifications":
     st.title("🔔 Notifications")
     st.write("Your recent activity alerts and private messages.")
@@ -1254,7 +1270,7 @@ elif page == "🔔 Notifications":
                 else:
                     st.markdown(f"<div class='broadcast-card'><div>{unread_dot} {clean_msg}</div><div class='meta' style='margin-top:6px;'>Received on {n['date'].strftime('%Y-%m-%d %I:%M %p')}</div></div>", unsafe_allow_html=True)
 
-# -------------------------------------------------------------- LIVE CHAT
+# ---------- LIVE CHAT ----------
 elif page == "⚡ Live Chat":
     st.title("⚡ Live Chat Room")
     if is_admin and st.button("🗑️ Clear AM chat history", type="primary", key="btn_clear_chat"):
@@ -1309,7 +1325,7 @@ elif page == "⚡ Live Chat":
                                (target_reg, f"{sender['name']} sent you a private message.", datetime.now(EAT), new_pm_id))
                             st.rerun()
 
-# ------------------------------------------------------- STUDENT DASHBOARD
+# ---------- STUDENT DASHBOARD ----------
 elif page == "🎓 My Dashboard":
     if not me:
         st.warning("Please sign in from the sidebar.")
@@ -1323,7 +1339,7 @@ elif page == "🎓 My Dashboard":
     col2.metric("Study Groups Created", my_groups)
     col3.metric("Resources Uploaded", my_resources)
 
-# ------------------------------------------------------- STUDENT PROFILE
+# ---------- STUDENT PROFILE ----------
 elif page == "🖼️ My Profile":
     if not me:
         st.warning("Please sign in to manage your profile.")
@@ -1358,7 +1374,7 @@ elif page == "🖼️ My Profile":
             if p['linkedin']: links.append(f"[LinkedIn]({p['linkedin']})")
             if links: st.markdown(" · ".join(links))
 
-# ------------------------------------------------------- LEADERBOARD
+# ---------- LEADERBOARD ----------
 elif page == "🏆 Leaderboard":
     st.title("🏆 Contribution Leaderboard")
     st.write("Celebrating classmates who help the squad learn! 🤝")
@@ -1378,7 +1394,7 @@ elif page == "🏆 Leaderboard":
             emoji = "🥇" if i == 1 else "🥈" if i == 2 else "🥉" if i == 3 else "🏅"
             st.markdown(f"{emoji} **{r['name']}** — {r['pts']} points")
 
-# ------------------------------------------------------- TIMETABLE EDITOR
+# ---------- TIMETABLE EDITOR ----------
 elif page == "🧮 Timetable Editor":
     if not is_admin:
         st.error("⛔ Admin only.")
@@ -1406,7 +1422,7 @@ elif page == "🧮 Timetable Editor":
             ex("DELETE FROM timetable_lectures WHERE id=?", (r['id'],))
             st.rerun()
 
-# ------------------------------------------------------- ADMIN CLEANUP
+# ---------- ADMIN CLEANUP ----------
 elif page == "🧹 Admin Cleanup":
     if not is_admin:
         st.error("⛔ Admin only.")
@@ -1425,7 +1441,7 @@ elif page == "🧹 Admin Cleanup":
                 st.success(f"Deleted old records from {table}.")
                 st.rerun()
 
-# ------------------------------------------------------- ADMIN ANALYTICS
+# ---------- ADMIN ANALYTICS ----------
 elif page == "📊 Admin Analytics":
     if not is_admin:
         st.error("⛔ Access Denied.")
@@ -1467,7 +1483,7 @@ elif page == "📊 Admin Analytics":
                 ex("DELETE FROM notifications WHERE id=?", (b['id'],))
                 st.rerun()
 
-# ------------------------------------------------------- ATTENDANCE REPORT (ADMIN)
+# ---------- ATTENDANCE REPORT (ADMIN) ----------
 elif page == "📋 Attendance Report":
     if not is_admin:
         st.error("⛔ Admin only.")
