@@ -14,114 +14,20 @@ import urllib.parse
 from contextlib import closing
 from datetime import datetime, timezone, timedelta
 
-# =====================================================================
-# 1. CONFIG
-# =====================================================================
-st.set_page_config(
-    page_title="Kirinyaga Stats Hub",
-    page_icon="🎄",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
+# ---------------------------------------------------------------- 1. CONFIG
+st.set_page_config(page_title="Kirinyaga Stats Hub", page_icon="🎄",
+                   layout="wide", initial_sidebar_state="expanded")
 
 EAT = timezone(timedelta(hours=3))
 MAX_UPLOAD_MB = 15
 PIN_ITERATIONS = 600_000
 POST_COOLDOWN_SEC = 5
 
-# =====================================================================
-# 2. SAFE HELPERS (defined BEFORE any use)
-# =====================================================================
-def safe(text):
-    return html.escape(str(text)).replace("\n", "<br>")
-
-def render_markdown_clean(text):
-    t = html.escape(str(text)).replace("\n", "<br>")
-    t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
-    return t
-
-def hash_pin(pin, salt_hex, iterations=PIN_ITERATIONS):
-    return hashlib.pbkdf2_hmac("sha256", pin.encode(), bytes.fromhex(salt_hex), iterations).hex()
-
-def verify_pin(pin, salt_hex, stored_hash):
-    if hmac.compare_digest(hash_pin(pin, salt_hex, PIN_ITERATIONS), stored_hash):
-        return True, False
-    if hmac.compare_digest(hash_pin(pin, salt_hex, 100_000), stored_hash):
-        return True, True
-    return False, False
-
-def valid_pin(pin):
-    return pin.isdigit() and 4 <= len(pin) <= 6
-
-def norm_reg(s):
-    return re.sub(r"\s+", "", s.strip().upper())
-
-def mask_reg(reg):
-    parts = reg.split("/")
-    if len(parts) == 4:
-        return f"{parts[0]}/{parts[1]}/•••••/{parts[3]}"
-    return reg
-
-def require_student():
-    me = st.session_state.student
-    if not me:
-        st.info("🎓 Sign in from the sidebar with your reg number and PIN.")
-    return me
-
-def go(page_name):
-    st.session_state.page = page_name
-
-def format_eat_time(dt_val):
-    if dt_val is None:
-        return ""
-    if isinstance(dt_val, str):
-        try:
-            dt_val = datetime.fromisoformat(dt_val)
-        except Exception:
-            return dt_val
-    if dt_val.tzinfo is None:
-        dt_val = dt_val.replace(tzinfo=timezone.utc).astimezone(EAT)
-    else:
-        dt_val = dt_val.astimezone(EAT)
-    return dt_val.strftime("%I:%M %p").lstrip("0")
-
-def check_cooldown():
-    last = st.session_state.get("last_post_ts", 0)
-    if time.time() - last < POST_COOLDOWN_SEC:
-        remaining = int(POST_COOLDOWN_SEC - (time.time() - last))
-        st.warning(f"⏳ Slow down! Try again in {remaining}s.")
-        return False
-    st.session_state["last_post_ts"] = time.time()
-    return True
-
-def render_pdf_preview(file_bytes, file_name):
-    if file_name.lower().endswith(".pdf"):
-        b64 = base64.b64encode(file_bytes).decode("utf-8")
-        st.markdown(
-            f'<iframe src="data:application/pdf;base64,{b64}" width="100%" height="500" '
-            f'style="border:1px solid #444; border-radius:8px;" type="application/pdf"></iframe>',
-            unsafe_allow_html=True,
-        )
-    else:
-        st.caption("Preview available for PDF files only — use Download for DOCX.")
-
-def wa_share_link(text):
-    return "https://wa.me/?text=" + urllib.parse.quote(text)
-
-def norm_unit(s):
-    s = re.sub(r"\s+", "", s.strip().upper())
-    m = re.match(r"^([A-Z]{2,4})(\d{3,4})$", s)
-    return f"{m.group(1)} {m.group(2)}" if m else s
-
-# =====================================================================
-# 3. THEME + CHRISTMAS STATE
-# =====================================================================
+# --- Theme & Christmas State ---
 if "dark_mode" not in st.session_state:
     st.session_state.dark_mode = False
 if "christmas_mode" not in st.session_state:
     st.session_state.christmas_mode = True
-if "show_verse" not in st.session_state:
-    st.session_state.show_verse = True
 
 dark_mode = st.sidebar.toggle("🌙 Dark Mode", value=st.session_state.dark_mode, key="dark_mode_toggle")
 st.session_state.dark_mode = dark_mode
@@ -129,38 +35,35 @@ st.session_state.dark_mode = dark_mode
 christmas_mode = st.sidebar.toggle("🎄 Christmas Mode", value=st.session_state.christmas_mode, key="christmas_toggle")
 st.session_state.christmas_mode = christmas_mode
 
-show_verse = st.sidebar.toggle("📖 Daily Bible Verse", value=st.session_state.show_verse, key="verse_toggle")
-st.session_state.show_verse = show_verse
-
-# =====================================================================
-# 4. MOBILE SIDEBAR + CHRISTMAS BANNER
-# =====================================================================
-st.markdown("""
-<style>
-    [data-testid="collapsedControl"] {
-        top: 22px !important; left: 18px !important; z-index: 99999 !important;
-        background: rgba(74, 144, 226, 0.95) !important; border-radius: 50% !important;
-        padding: 10px !important; border: 2px solid white !important;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.35) !important;
-    }
-    [data-testid="collapsedControl"] svg {
-        color: white !important; fill: white !important;
-        width: 22px !important; height: 22px !important;
-    }
-    @media (max-width: 640px) {
-        [data-testid="collapsedControl"] {
-            top: 16px !important; left: 12px !important; padding: 12px !important;
-        }
-    }
-</style>
-""", unsafe_allow_html=True)
-
+# --- Christmas Mode: Falling Snow + Festive Banner ---
 if christmas_mode:
     st.markdown("""
     <style>
-        .snowflake { position: fixed; top: -10px; color: white; font-size: 1.2em; pointer-events: none; z-index: 9999; animation: fall linear infinite; }
-        @keyframes fall { to { transform: translateY(105vh); } }
-        .xmas-banner { background: linear-gradient(90deg, #b91c1c 0%, #15803d 50%, #b91c1c 100%); color: #fff !important; text-align: center; padding: 10px 15px; border-radius: 12px; font-weight: 800; font-size: 16px; letter-spacing: 0.5px; box-shadow: 0 4px 14px rgba(0,0,0,0.25); margin-bottom: 14px; border: 2px solid #fde047; }
+        .snowflake {
+            position: fixed;
+            top: -10px;
+            color: white;
+            font-size: 1.2em;
+            pointer-events: none;
+            z-index: 9999;
+            animation: fall linear infinite;
+        }
+        @keyframes fall {
+            to { transform: translateY(105vh); }
+        }
+        .xmas-banner {
+            background: linear-gradient(90deg, #b91c1c 0%, #15803d 50%, #b91c1c 100%);
+            color: #fff !important;
+            text-align: center;
+            padding: 10px 15px;
+            border-radius: 12px;
+            font-weight: 800;
+            font-size: 16px;
+            letter-spacing: 0.5px;
+            box-shadow: 0 4px 14px rgba(0,0,0,0.25);
+            margin-bottom: 14px;
+            border: 2px solid #fde047;
+        }
     </style>
     <div class="xmas-banner">
         🎄✨ Merry Christmas from Kirinyaga Stats Hub! ✨🎄<br>
@@ -185,21 +88,45 @@ if christmas_mode:
     </script>
     """, unsafe_allow_html=True)
 
-# =====================================================================
-# 5. THEME CSS
-# =====================================================================
+# --- Inject CSS based on Theme ---
 if dark_mode:
     st.markdown("""
     <style>
         .stApp { background-color: #0E1117; color: #FAFAFA; }
         label { color: #FAFAFA !important; font-weight: 500 !important; }
-        input, textarea { background-color: #262730 !important; color: #FAFAFA !important; border: 1px solid #4A90E2 !important; border-radius: 8px !important; }
+        input, textarea {
+            background-color: #262730 !important;
+            color: #FAFAFA !important;
+            border: 1px solid #4A90E2 !important;
+            border-radius: 8px !important;
+        }
         input::placeholder, textarea::placeholder { color: #a0aec0 !important; }
-        .stButton>button, .stDownloadButton>button { background-color: #262730 !important; color: #FAFAFA !important; border: 1px solid #4A90E2 !important; border-radius: 12px; font-weight: 600; }
-        [data-testid="stSidebar"] .stButton>button { width: 100%; border-radius: 8px; text-align: left; padding: 10px 15px; margin-bottom: 5px; background-color: #262730 !important; color: #FAFAFA !important; }
-        button[kind="primaryFormSubmit"], button[kind="secondaryFormSubmit"] { background-color: #4A90E2 !important; color: white !important; border: none !important; border-radius: 8px !important; font-weight: 600 !important; padding: 8px 16px !important; }
+        .stButton>button, .stDownloadButton>button { 
+            background-color: #262730 !important; 
+            color: #FAFAFA !important; 
+            border: 1px solid #4A90E2 !important; 
+            border-radius: 12px; font-weight: 600; 
+        }
+        [data-testid="stSidebar"] .stButton>button { 
+            width: 100%; border-radius: 8px; text-align: left; 
+            padding: 10px 15px; margin-bottom: 5px; 
+            background-color: #262730 !important; 
+            color: #FAFAFA !important; 
+        }
+        button[kind="primaryFormSubmit"], button[kind="secondaryFormSubmit"] {
+            background-color: #4A90E2 !important;
+            color: white !important;
+            border: none !important;
+            border-radius: 8px !important;
+            font-weight: 600 !important;
+            padding: 8px 16px !important;
+        }
         [data-testid="stMetricValue"], [data-testid="stMetricLabel"] { color: #FAFAFA !important; }
-        [data-testid="stFileUploader"] { background-color: #262730 !important; border: 1px solid #4A90E2 !important; border-radius: 10px; }
+        [data-testid="stFileUploader"] {
+            background-color: #262730 !important;
+            border: 1px solid #4A90E2 !important;
+            border-radius: 10px;
+        }
         [data-testid="stFileUploaderDropzone"] { background-color: #1E1E1E !important; }
         [data-testid="stFileUploaderDropzone"] button { color: white !important; background-color: #4A90E2 !important; }
         [data-testid="stFileUploader"] span, [data-testid="stFileUploader"] small, [data-testid="stFileUploader"] p, [data-testid="stFileUploader"] div { color: #FAFAFA !important; }
@@ -216,11 +143,20 @@ if dark_mode:
         .home-card-1 { background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 100%); color: white; border-left: 5px solid #60a5fa; padding: 20px; border-radius: 16px; margin-bottom: 15px; }
         .home-card-2 { background: linear-gradient(135deg, #14532d 0%, #166534 100%); color: white; border-left: 5px solid #4ade80; padding: 20px; border-radius: 16px; margin-bottom: 15px; }
         .home-card-3 { background: linear-gradient(135deg, #831843 0%, #9d174d 100%); color: white; border-left: 5px solid #f472b6; padding: 20px; border-radius: 16px; margin-bottom: 15px; }
-        #MainMenu {visibility: hidden;} footer {visibility: hidden;}
-        [data-testid="stSidebar"] { background-color: #0E1117 !important; border-right: 1px solid #262730 !important; }
+        #MainMenu {visibility: hidden;}
+        footer {visibility: hidden;}
+
+        [data-testid="stSidebar"] {
+            background-color: #0E1117 !important;
+            border-right: 1px solid #262730 !important;
+        }
         [data-testid="stSidebar"] > div { background-color: #0E1117 !important; }
         [data-testid="stSidebar"] * { color: #FAFAFA !important; }
-        [data-testid="stSidebar"] [data-testid="stExpander"] { background-color: #161B22 !important; border: 1px solid #30363D !important; border-radius: 10px !important; }
+        [data-testid="stSidebar"] [data-testid="stExpander"] {
+            background-color: #161B22 !important;
+            border: 1px solid #30363D !important;
+            border-radius: 10px !important;
+        }
         [data-testid="stSidebar"] [data-testid="stExpander"] summary { color: #FAFAFA !important; font-weight: 600 !important; }
         [data-testid="stSidebar"] [data-testid="stExpander"] p,
         [data-testid="stSidebar"] [data-testid="stExpander"] label,
@@ -228,23 +164,86 @@ if dark_mode:
         [data-testid="stSidebar"] [data-testid="stExpander"] span { color: #FAFAFA !important; }
         [data-testid="stSidebar"] [data-testid="stCaptionContainer"] *,
         [data-testid="stSidebar"] small { color: #9CA3AF !important; }
-        [data-testid="stSidebar"] input { background-color: #0D1117 !important; color: #FAFAFA !important; border: 1px solid #30363D !important; }
-        [data-testid="stAlert"] { border-radius: 10px !important; border-width: 1px !important; border-style: solid !important; }
-        [data-testid="stAlert"]:has(svg[title="Info"]), [data-testid="stAlert"][kind="info"] { background-color: #161B22 !important; border-color: #30363D !important; }
-        [data-testid="stAlert"]:has(svg[title="Success"]), [data-testid="stAlert"][kind="success"] { background-color: #0F2419 !important; border-color: #166534 !important; }
-        [data-testid="stAlert"]:has(svg[title="Success"]) *, [data-testid="stAlert"][kind="success"] * { color: #86EFAC !important; fill: #86EFAC !important; }
-        [data-testid="stAlert"]:has(svg[title="Warning"]), [data-testid="stAlert"][kind="warning"] { background-color: #2D2305 !important; border-color: #854D0E !important; }
-        [data-testid="stAlert"]:has(svg[title="Warning"]) *, [data-testid="stAlert"][kind="warning"] * { color: #FDE68A !important; fill: #FDE68A !important; }
-        [data-testid="stAlert"]:has(svg[title="Error"]), [data-testid="stAlert"][kind="error"] { background-color: #2D1215 !important; border-color: #991B1B !important; }
-        [data-testid="stAlert"]:has(svg[title="Error"]) *, [data-testid="stAlert"][kind="error"] * { color: #FCA5A5 !important; fill: #FCA5A5 !important; }
-        [data-testid="stAlert"] *, [data-testid="stAlert"] p, [data-testid="stAlert"] span, [data-testid="stAlert"] div, [data-testid="stAlert"] svg { color: #93C5FD !important; fill: #93C5FD !important; }
-        .user-badge-dark { background-color: #161B22; color: #FAFAFA !important; border: 1px solid #30363D; border-radius: 10px; padding: 12px 15px; margin-bottom: 8px; font-weight: 600; font-size: 15px; }
-        .pm-notif-card { background: #1E293B; border-left: 5px solid #4A90E2; border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; }
-        .pm-notif-msg { background: #0F172A; color: #FAFAFA !important; padding: 10px 14px; border-radius: 8px; margin-top: 8px; font-size: 15px; }
-        .broadcast-card { background: #1E293B; border-left: 5px solid #F59E0B; border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; }
-        .verse-card { background: #1E293B; border-left: 5px solid #FBBF24; border-radius: 12px; padding: 14px 18px; margin-bottom: 14px; color: #FAFAFA !important; }
-        .verse-text { font-size: 16px; font-weight: 500; line-height: 1.6; }
-        .verse-ref { color: #FBBF24 !important; font-weight: 700; margin-top: 6px; }
+        [data-testid="stSidebar"] input {
+            background-color: #0D1117 !important;
+            color: #FAFAFA !important;
+            border: 1px solid #30363D !important;
+        }
+
+        [data-testid="stAlert"] {
+            border-radius: 10px !important;
+            border-width: 1px !important;
+            border-style: solid !important;
+        }
+        [data-testid="stAlert"]:has(svg[title="Info"]),
+        [data-testid="stAlert"][kind="info"] {
+            background-color: #161B22 !important;
+            border-color: #30363D !important;
+        }
+        [data-testid="stAlert"]:has(svg[title="Success"]),
+        [data-testid="stAlert"][kind="success"] {
+            background-color: #0F2419 !important;
+            border-color: #166534 !important;
+        }
+        [data-testid="stAlert"]:has(svg[title="Success"]) *,
+        [data-testid="stAlert"][kind="success"] * {
+            color: #86EFAC !important;
+            fill: #86EFAC !important;
+        }
+        [data-testid="stAlert"]:has(svg[title="Warning"]),
+        [data-testid="stAlert"][kind="warning"] {
+            background-color: #2D2305 !important;
+            border-color: #854D0E !important;
+        }
+        [data-testid="stAlert"]:has(svg[title="Warning"]) *,
+        [data-testid="stAlert"][kind="warning"] * {
+            color: #FDE68A !important;
+            fill: #FDE68A !important;
+        }
+        [data-testid="stAlert"]:has(svg[title="Error"]),
+        [data-testid="stAlert"][kind="error"] {
+            background-color: #2D1215 !important;
+            border-color: #991B1B !important;
+        }
+        [data-testid="stAlert"]:has(svg[title="Error"]) *,
+        [data-testid="stAlert"][kind="error"] * {
+            color: #FCA5A5 !important;
+            fill: #FCA5A5 !important;
+        }
+        [data-testid="stAlert"] *,
+        [data-testid="stAlert"] p,
+        [data-testid="stAlert"] span,
+        [data-testid="stAlert"] div,
+        [data-testid="stAlert"] svg {
+            color: #93C5FD !important;
+            fill: #93C5FD !important;
+        }
+
+        .user-badge-dark {
+            background-color: #161B22;
+            color: #FAFAFA !important;
+            border: 1px solid #30363D;
+            border-radius: 10px;
+            padding: 12px 15px;
+            margin-bottom: 8px;
+            font-weight: 600;
+            font-size: 15px;
+        }
+        .pm-notif-card {
+            background: #1E293B;
+            border-left: 5px solid #4A90E2;
+            border-radius: 12px;
+            padding: 14px 16px;
+            margin-bottom: 10px;
+        }
+        .pm-notif-msg {
+            background: #0F172A;
+            color: #FAFAFA !important;
+            padding: 10px 14px;
+            border-radius: 8px;
+            margin-top: 8px;
+            font-size: 15px;
+        }
     </style>
     """, unsafe_allow_html=True)
 else:
@@ -266,60 +265,38 @@ else:
         .home-card-1 { background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%); border-left: 5px solid #0284c7; padding: 20px; border-radius: 16px; margin-bottom: 15px; }
         .home-card-2 { background: linear-gradient(135deg, #dcfce7 0%, #bbf7d0 100%); border-left: 5px solid #16a34a; padding: 20px; border-radius: 16px; margin-bottom: 15px; }
         .home-card-3 { background: linear-gradient(135deg, #fce7f3 0%, #fbcfe8 100%); border-left: 5px solid #db2777; padding: 20px; border-radius: 16px; margin-bottom: 15px; }
-        #MainMenu {visibility: hidden;} footer {visibility: hidden;}
-        .user-badge-light { background-color: #ecfdf5; color: #065f46 !important; border: 1px solid #a7f3d0; border-radius: 10px; padding: 12px 15px; margin-bottom: 8px; font-weight: 600; font-size: 15px; }
-        .pm-notif-card { background: #f0f7ff; border-left: 5px solid #4A90E2; border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; }
-        .pm-notif-msg { background: #ffffff; color: #1e293b !important; padding: 10px 14px; border-radius: 8px; margin-top: 8px; font-size: 15px; border: 1px solid #dbeafe; }
-        .broadcast-card { background: #fff7ed; border-left: 5px solid #F59E0B; border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; }
-        .verse-card { background: #fffdf5; border-left: 5px solid #FBBF24; border-radius: 12px; padding: 14px 18px; margin-bottom: 14px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
-        .verse-text { font-size: 16px; font-weight: 500; line-height: 1.6; color: #1e293b; }
-        .verse-ref { color: #b45309; font-weight: 700; margin-top: 6px; }
+        #MainMenu {visibility: hidden;}
+        footer {visibility: hidden;}
+        .user-badge-light {
+            background-color: #ecfdf5;
+            color: #065f46 !important;
+            border: 1px solid #a7f3d0;
+            border-radius: 10px;
+            padding: 12px 15px;
+            margin-bottom: 8px;
+            font-weight: 600;
+            font-size: 15px;
+        }
+        .pm-notif-card {
+            background: #f0f7ff;
+            border-left: 5px solid #4A90E2;
+            border-radius: 12px;
+            padding: 14px 16px;
+            margin-bottom: 10px;
+        }
+        .pm-notif-msg {
+            background: #ffffff;
+            color: #1e293b !important;
+            padding: 10px 14px;
+            border-radius: 8px;
+            margin-top: 8px;
+            font-size: 15px;
+            border: 1px solid #dbeafe;
+        }
     </style>
     """, unsafe_allow_html=True)
 
-# =====================================================================
-# 6. DAILY BIBLE VERSE
-# =====================================================================
-BIBLE_VERSES = [
-    ("For I know the plans I have for you, declares the Lord, plans to prosper you and not to harm you, plans to give you hope and a future.", "Jeremiah 29:11"),
-    ("I can do all things through Christ who strengthens me.", "Philippians 4:13"),
-    ("Trust in the Lord with all your heart and lean not on your own understanding.", "Proverbs 3:5"),
-    ("The Lord is my shepherd; I shall not want.", "Psalm 23:1"),
-    ("Be strong and courageous. Do not be afraid; do not be discouraged, for the Lord your God will be with you wherever you go.", "Joshua 1:9"),
-    ("Cast all your anxiety on him because he cares for you.", "1 Peter 5:7"),
-    ("Delight yourself in the Lord, and he will give you the desires of your heart.", "Psalm 37:4"),
-    ("The joy of the Lord is your strength.", "Nehemiah 8:10"),
-    ("Ask and it will be given to you; seek and you will find; knock and the door will be opened to you.", "Matthew 7:7"),
-    ("But those who hope in the Lord will renew their strength. They will soar on wings like eagles.", "Isaiah 40:31"),
-    ("God is our refuge and strength, an ever-present help in trouble.", "Psalm 46:1"),
-    ("Commit to the Lord whatever you do, and he will establish your plans.", "Proverbs 16:3"),
-    ("Be still, and know that I am God.", "Psalm 46:10"),
-    ("The Lord your God is with you, the Mighty Warrior who saves.", "Zephaniah 3:17"),
-    ("Let all that you do be done in love.", "1 Corinthians 16:14"),
-    ("Your word is a lamp to my feet and a light to my path.", "Psalm 119:105"),
-    ("Do not be anxious about anything, but in every situation, by prayer and petition, with thanksgiving, present your requests to God.", "Philippians 4:6"),
-    ("For with God nothing shall be impossible.", "Luke 1:37"),
-    ("The steadfast love of the Lord never ceases; his mercies never come to an end; they are new every morning.", "Lamentations 3:22-23"),
-    ("Fear not, for I am with you; be not dismayed, for I am your God; I will strengthen you, I will help you.", "Isaiah 41:10"),
-]
-
-def get_daily_verse():
-    day_of_year = datetime.now(EAT).timetuple().tm_yday
-    return BIBLE_VERSES[day_of_year % len(BIBLE_VERSES)]
-
-if st.session_state.show_verse:
-    v_text, v_ref = get_daily_verse()
-    st.markdown(f"""
-    <div class='verse-card'>
-        <div style='font-size:13px; color:#FBBF24; font-weight:700; margin-bottom:6px;'>📖 Verse of the Day</div>
-        <div class='verse-text'>"{safe(v_text)}"</div>
-        <div class='verse-ref'>— {safe(v_ref)}</div>
-    </div>
-    """, unsafe_allow_html=True)
-
-# =====================================================================
-# 7. DATABASE CONNECTION + QUERY HELPERS
-# =====================================================================
+# ------------------------------------------------------------- 2. DATABASE
 def db():
     try:
         url = st.secrets["DATABASE_URL"]
@@ -335,8 +312,10 @@ def db():
                 st.stop()
             time.sleep(2)
 
+
 def _fix(sql):
     return sql.replace("?", "%s").replace(" LIKE ", " ILIKE ")
+
 
 def q(sql, params=()):
     try:
@@ -347,6 +326,7 @@ def q(sql, params=()):
     except psycopg2.Error as e:
         st.error(f"Database read error: {e}")
         return []
+
 
 def ex(sql, params=()):
     try:
@@ -359,9 +339,13 @@ def ex(sql, params=()):
         st.error(f"Database write error: {e}")
         return False
 
-# =====================================================================
-# 8. INIT DATABASE SCHEMA
-# =====================================================================
+
+def norm_unit(s):
+    s = re.sub(r"\s+", "", s.strip().upper())
+    m = re.match(r"^([A-Z]{2,4})(\d{3,4})$", s)
+    return f"{m.group(1)} {m.group(2)}" if m else s
+
+
 def init_db():
     with closing(db()) as conn:
         with conn.cursor() as cur:
@@ -373,22 +357,16 @@ def init_db():
             cur.execute("CREATE TABLE IF NOT EXISTS chat (id SERIAL PRIMARY KEY, name TEXT, reg_number TEXT, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
             cur.execute("CREATE TABLE IF NOT EXISTS study_groups (id SERIAL PRIMARY KEY, unit_code TEXT, creator_name TEXT, creator_reg TEXT, meeting_spot TEXT, description TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
             cur.execute("CREATE TABLE IF NOT EXISTS confessions (id SERIAL PRIMARY KEY, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
-            cur.execute("CREATE TABLE IF NOT EXISTS notifications (id SERIAL PRIMARY KEY, user_reg TEXT, message TEXT, is_read BOOLEAN DEFAULT FALSE, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, pm_id INTEGER, reply_to_text TEXT, is_broadcast BOOLEAN DEFAULT FALSE)")
+            cur.execute("CREATE TABLE IF NOT EXISTS notifications (id SERIAL PRIMARY KEY, user_reg TEXT, message TEXT, is_read BOOLEAN DEFAULT FALSE, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, pm_id INTEGER, reply_to_text TEXT)")
             cur.execute("CREATE TABLE IF NOT EXISTS private_messages (id SERIAL PRIMARY KEY, sender_name TEXT, sender_reg TEXT, receiver_name TEXT, receiver_reg TEXT, message TEXT, audio_data BYTEA, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
             cur.execute("CREATE TABLE IF NOT EXISTS lecture_bps (id SERIAL PRIMARY KEY, unit_code TEXT, title TEXT, file_name TEXT, file_data BYTEA, is_image BOOLEAN DEFAULT FALSE, uploader TEXT, uploaded_at TEXT)")
             cur.execute("CREATE TABLE IF NOT EXISTS attendance (id SERIAL PRIMARY KEY, reg_number TEXT, lecture_code TEXT, date TEXT, UNIQUE(reg_number, lecture_code, date))")
             cur.execute("CREATE TABLE IF NOT EXISTS saved_resources (id SERIAL PRIMARY KEY, user_reg TEXT, resource_type TEXT, resource_id INTEGER, saved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE(user_reg, resource_type, resource_id))")
             cur.execute("CREATE TABLE IF NOT EXISTS group_chat (id SERIAL PRIMARY KEY, group_id INTEGER, name TEXT, reg_number TEXT, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
             cur.execute("CREATE TABLE IF NOT EXISTS timetable_lectures (id SERIAL PRIMARY KEY, day_name TEXT, time_str TEXT, unit_code TEXT, unit_name TEXT, venue TEXT, start_h INTEGER, start_m INTEGER)")
-            cur.execute("CREATE TABLE IF NOT EXISTS personal_notes (id SERIAL PRIMARY KEY, reg_number TEXT, unit_code TEXT, title TEXT, note_text TEXT, is_done BOOLEAN DEFAULT FALSE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
-            cur.execute("CREATE TABLE IF NOT EXISTS exams (id SERIAL PRIMARY KEY, unit_code TEXT, title TEXT, exam_date TIMESTAMP, location TEXT, created_by TEXT)")
-            cur.execute("CREATE TABLE IF NOT EXISTS student_profiles (id SERIAL PRIMARY KEY, reg_number TEXT UNIQUE, bio TEXT, github TEXT, linkedin TEXT, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
-            cur.execute("CREATE TABLE IF NOT EXISTS course_progress (id SERIAL PRIMARY KEY, unit_code TEXT, week_number INTEGER, topic TEXT, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
-            cur.execute("CREATE TABLE IF NOT EXISTS notif_prefs (id SERIAL PRIMARY KEY, reg_number TEXT UNIQUE, pm_enabled BOOLEAN DEFAULT TRUE, forum_enabled BOOLEAN DEFAULT TRUE, broadcast_enabled BOOLEAN DEFAULT TRUE)")
             for alter in [
                 "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS pm_id INTEGER",
                 "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS reply_to_text TEXT",
-                "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS is_broadcast BOOLEAN DEFAULT FALSE",
                 "ALTER TABLE private_messages ADD COLUMN IF NOT EXISTS audio_data BYTEA",
                 "ALTER TABLE students ADD COLUMN IF NOT EXISTS phone TEXT",
             ]:
@@ -396,21 +374,88 @@ def init_db():
                     cur.execute(alter)
                 except Exception:
                     pass
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_students_reg ON students(reg_number)")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_questions_reg ON questions(reg_number)")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_replies_qid ON replies(question_id)")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_notifications_reg ON notifications(user_reg)")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_pm_sender ON private_messages(sender_reg)")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_pm_receiver ON private_messages(receiver_reg)")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_attendance_date ON attendance(date)")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_saved_reg ON saved_resources(user_reg)")
         conn.commit()
+
 
 init_db()
 
-# =====================================================================
-# 9. TIMETABLE + LECTURE ALARM
-# =====================================================================
+
+# ------------------------------------------------------------- 3. HELPERS
+def safe(text):
+    return html.escape(str(text)).replace("\n", "<br>")
+
+
+def hash_pin(pin, salt_hex, iterations=PIN_ITERATIONS):
+    return hashlib.pbkdf2_hmac("sha256", pin.encode(), bytes.fromhex(salt_hex), iterations).hex()
+
+
+def verify_pin(pin, salt_hex, stored_hash):
+    if hmac.compare_digest(hash_pin(pin, salt_hex, PIN_ITERATIONS), stored_hash):
+        return True, False
+    if hmac.compare_digest(hash_pin(pin, salt_hex, 100_000), stored_hash):
+        return True, True
+    return False, False
+
+
+def valid_pin(pin):
+    return pin.isdigit() and 4 <= len(pin) <= 6
+
+
+def norm_reg(s):
+    return re.sub(r"\s+", "", s.strip().upper())
+
+
+def mask_reg(reg):
+    parts = reg.split("/")
+    if len(parts) == 4:
+        return f"{parts[0]}/{parts[1]}/•••••/{parts[3]}"
+    return reg
+
+
+def require_student():
+    me = st.session_state.student
+    if not me:
+        st.info("🎓 Sign in from the sidebar with your reg number and PIN.")
+    return me
+
+
+def go(page_name):
+    st.session_state.page = page_name
+
+
+def format_eat_time(dt_val):
+    if dt_val is None:
+        return ""
+    if isinstance(dt_val, str):
+        try:
+            dt_val = datetime.fromisoformat(dt_val)
+        except Exception:
+            return dt_val
+    if dt_val.tzinfo is None:
+        dt_val = dt_val.replace(tzinfo=timezone.utc).astimezone(EAT)
+    else:
+        dt_val = dt_val.astimezone(EAT)
+    return dt_val.strftime("%I:%M %p").lstrip("0")
+
+
+def check_cooldown():
+    last = st.session_state.get("last_post_ts", 0)
+    if time.time() - last < POST_COOLDOWN_SEC:
+        remaining = int(POST_COOLDOWN_SEC - (time.time() - last))
+        st.warning(f"⏳ Slow down! Try again in {remaining}s.")
+        return False
+    st.session_state["last_post_ts"] = time.time()
+    return True
+
+
+def render_pdf_preview(file_bytes, file_name):
+    if file_name.lower().endswith(".pdf"):
+        b64 = base64.b64encode(file_bytes).decode("utf-8")
+        st.markdown(f'<iframe src="data:application/pdf;base64,{b64}" width="100%" height="500" style="border:1px solid #444; border-radius:8px;" type="application/pdf"></iframe>', unsafe_allow_html=True)
+    else:
+        st.caption("Preview available for PDF files only — use Download for DOCX.")
+
+
 TIMETABLE = {
     "Monday": [],
     "Tuesday": [
@@ -428,6 +473,7 @@ TIMETABLE = {
     ],
 }
 
+
 def get_timetable():
     rows = q("SELECT day_name, time_str, unit_code, unit_name, venue, start_h, start_m FROM timetable_lectures")
     if not rows:
@@ -438,6 +484,7 @@ def get_timetable():
             (r["time_str"], r["unit_code"], r["unit_name"], r["venue"], r["start_h"], r["start_m"])
         )
     return tt
+
 
 def check_upcoming_lecture_alarm():
     now = datetime.now(EAT)
@@ -450,6 +497,7 @@ def check_upcoming_lecture_alarm():
             mins, secs = divmod(int(diff.total_seconds()), 60)
             return {"code": code, "name": name, "venue": venue, "time_str": time_str, "mins": mins, "secs": secs}
     return None
+
 
 def auto_alarm_component():
     st.components.v1.html("""
@@ -518,9 +566,8 @@ def auto_alarm_component():
     </script>
     """, height=0)
 
-# =====================================================================
-# 10. SESSION + SIDEBAR
-# =====================================================================
+
+# --------------------------------------------------- 4. SESSION + SIDEBAR
 for key, default in [("is_admin", False), ("student", None), ("page", "🏠 Home"),
                      ("admin_fails", 0), ("admin_locked_until", 0.0), ("pin_fails", 0),
                      ("last_post_ts", 0.0), ("search_term", "")]:
@@ -543,10 +590,8 @@ PAGES = [
     "🏠 Home", "🎓 My Dashboard", "📅 Timetable", "📄 Lectures",
     "👥 Class Register", "📌 Notice Board", "📚 Resource Vault",
     "💬 Class Forum", "📖 Study Groups", "🕵️ Confessions",
-    "🎓 GPA / CGPA Calculator", "📝 My Notes", "📅 Exams",
-    notif_label, "⚡ Live Chat", "🖼️ My Profile",
-    "🏆 Leaderboard", "🧮 Timetable Editor", "🧹 Admin Cleanup",
-    "📊 Admin Analytics", "📋 Attendance Report", "🔍 Search Results"
+    "🎓 GPA / CGPA Calculator", notif_label, "⚡ Live Chat",
+    "📊 Admin Analytics", "🧮 Timetable Editor"
 ]
 
 with st.sidebar:
@@ -630,8 +675,6 @@ with st.sidebar:
     st.divider()
 
     for p in PAGES:
-        if p == "🔍 Search Results":
-            continue
         if "Notifications" in p:
             if st.button(p, use_container_width=True, key="nav_notifications"):
                 go("🔔 Notifications")
@@ -660,11 +703,7 @@ if page in ("🏠 Home", "📅 Timetable"):
         </div>
         """, unsafe_allow_html=True)
 
-# =====================================================================
-# 11. PAGES
-# =====================================================================
-
-# ---------- HOME ----------
+# ------------------------------------------------------------------ HOME
 if page == "🏠 Home":
     greeting = "🎄 Merry Christmas, Kirinyaga Stats Hub! 🎅" if christmas_mode else "Welcome to the Kirinyaga Stats Hub! 📊"
     st.markdown(f"<h1 style='text-align: center;'>{greeting}</h1>", unsafe_allow_html=True)
@@ -683,8 +722,6 @@ if page == "🏠 Home":
             <h2>{days} Days, {hours} Hours, {minutes} Minutes</h2>
         </div>
         """, unsafe_allow_html=True)
-    else:
-        st.success("🎉 CAT completed! Keep pushing for the next one! 💪")
 
     st.divider()
     latest = q("SELECT message, posted_at FROM notices ORDER BY id DESC LIMIT 1")
@@ -692,15 +729,6 @@ if page == "🏠 Home":
         st.info(f"📌 Latest notice: {latest[0]['message']}")
     else:
         st.info("👋 Welcome! Check the timetable or ask a question in the forum.")
-
-    upcoming = q("SELECT unit_code, title, exam_date, location FROM exams WHERE exam_date > NOW() ORDER BY exam_date ASC LIMIT 3")
-    st.subheader("📅 Upcoming Exams & CATs")
-    if not upcoming:
-        st.caption("No upcoming exams added yet.")
-    else:
-        for e in upcoming:
-            edt = e["exam_date"].astimezone(EAT)
-            st.markdown(f"**{e['unit_code']}** · {e['title']} — 📅 {edt.strftime('%d %b %Y, %I:%M %p')} 📍 {e['location'] or 'TBC'}")
 
     c1, c2, c3 = st.columns(3)
     with c1:
@@ -717,7 +745,7 @@ if page == "🏠 Home":
     st.subheader("🔗 Share the app")
     st.code("https://kirinyaga-stats-james.streamlit.app", language="text")
 
-# ---------- GLOBAL SEARCH ----------
+# ------------------------------------------------------------- GLOBAL SEARCH RESULTS
 elif page == "🔍 Search Results":
     term = st.session_state.get("search_term", "")
     st.title(f"🔍 Search results for: **{term}**")
@@ -751,7 +779,7 @@ elif page == "🔍 Search Results":
     if not res: st.caption("No matching study groups.")
     for g in res: st.markdown(f"- **{g['unit_code']}** · {g['meeting_spot']} — {g['description'] or ''}")
 
-# ---------- TIMETABLE ----------
+# ------------------------------------------------------------- TIMETABLE
 elif page == "📅 Timetable":
     st.title("📅 Class Timetable")
     st.write("**Stage: Y2.S1 (August - December 2026/2027)**")
@@ -791,7 +819,7 @@ elif page == "📅 Timetable":
                 count = q("SELECT COUNT(*) as c FROM attendance WHERE lecture_code=? AND date=?", (code, today_date))[0]['c']
                 st.caption(f"👥 {count} classmate(s) marked attending {code} today")
 
-# ---------- LECTURES ----------
+# ------------------------------------------------------------- LECTURES
 elif page == "📄 Lectures":
     st.title("📄 Lectures — BPs & Wallpapers")
     st.write("Upload permits of **BPs (wallpapers)** and lecture materials shared by the class.")
@@ -858,7 +886,7 @@ elif page == "📄 Lectures":
                 if st.session_state.get(f"show_bp_{bp['id']}"):
                     render_pdf_preview(blob, bp["file_name"])
 
-# ---------- CLASS REGISTER ----------
+# -------------------------------------------------------- CLASS REGISTER
 elif page == "👥 Class Register":
     st.title("👥 Class Register")
     st.write("Official list of students in the BSc Statistics class.")
@@ -866,7 +894,7 @@ elif page == "👥 Class Register":
         with st.form("self_register", clear_on_submit=True):
             n = st.text_input("Full name")
             r = st.text_input("Registration number", placeholder="PA100/G/28530/25")
-            ph = st.text_input("Phone number (optional)", placeholder="+2547XXXXXXXX")
+            ph = st.text_input("Phone number (for class calls, optional)", placeholder="+2547XXXXXXXX")
             p = st.text_input("Choose a PIN (4-6 digits)", type="password")
             if st.form_submit_button("Join the register"):
                 reg = norm_reg(r)
@@ -908,7 +936,7 @@ elif page == "👥 Class Register":
             call_btn = f" · 📞 [Call {s['phone']}](tel:{s['phone']})" if s.get("phone") else ""
             st.markdown(f"{s['name']} · {mask_reg(s['reg_number'])}{call_btn}")
 
-# ---------- NOTICE BOARD ----------
+# ----------------------------------------------------------- NOTICE BOARD
 elif page == "📌 Notice Board":
     st.title("📌 Notice Board")
     if is_admin:
@@ -927,12 +955,11 @@ elif page == "📌 Notice Board":
         with c1:
             st.success(n["message"])
             if n["posted_at"]: st.caption(n["posted_at"])
-            st.markdown(f"[📱 Share on WhatsApp]({wa_share_link(n['message'])})", unsafe_allow_html=True)
         if is_admin and c2.button("🗑️", key=f"del_notice_{n['id']}"):
             ex("DELETE FROM notices WHERE id=?", (n["id"],))
             st.rerun()
 
-# ---------- RESOURCE VAULT ----------
+# --------------------------------------------------------- RESOURCE VAULT
 elif page == "📚 Resource Vault":
     st.title("📚 Resource Vault")
     st.write("Past papers, notes and modules shared by the class.")
@@ -978,27 +1005,13 @@ elif page == "📚 Resource Vault":
                 if st.button("👁️ Preview", key=f"prev_res_{r['id']}"):
                     st.session_state[f"show_res_{r['id']}"] = not st.session_state.get(f"show_res_{r['id']}", False)
                     st.rerun()
-            with c:
-                if me:
-                    saved = q("SELECT id FROM saved_resources WHERE user_reg=? AND resource_type='resource' AND resource_id=?",
-                              (me['reg'], r['id']))
-                    if saved:
-                        if st.button("⭐ Saved", key=f"unsave_res_{r['id']}"):
-                            ex("DELETE FROM saved_resources WHERE user_reg=? AND resource_type='resource' AND resource_id=?",
-                               (me['reg'], r['id']))
-                            st.rerun()
-                    else:
-                        if st.button("☆ Save", key=f"save_res_{r['id']}"):
-                            ex("INSERT INTO saved_resources (user_reg, resource_type, resource_id) VALUES (?,?,?)",
-                               (me['reg'], 'resource', r['id']))
-                            st.rerun()
             if st.session_state.get(f"show_res_{r['id']}"):
                 render_pdf_preview(blob, r["file_name"])
             if is_admin and st.button("🗑️ Delete", key=f"del_res_{r['id']}"):
                 ex("DELETE FROM resources WHERE id=?", (r["id"],))
                 st.rerun()
 
-# ---------- CLASS FORUM ----------
+# ------------------------------------------------------------ CLASS FORUM
 elif page == "💬 Class Forum":
     st.title("💬 Class Q&A Forum")
     st.write("Ask questions, share answers, and help the squad out. 🤝")
@@ -1038,7 +1051,7 @@ elif page == "💬 Class Forum":
                 ex("DELETE FROM questions WHERE id=?", (ques["id"],))
                 st.rerun()
 
-# ---------- STUDY GROUPS ----------
+# --------------------------------------------------------- STUDY GROUPS
 elif page == "📖 Study Groups":
     st.title("📖 Study Group Finder")
     if require_student():
@@ -1080,7 +1093,7 @@ elif page == "📖 Study Groups":
                                    (g['id'], me['name'], me['reg'], gmsg.strip()[:500], datetime.now(EAT)))
                                 st.rerun()
 
-# ---------- CONFESSIONS ----------
+# ---------------------------------------------------- ANONYMOUS CONFESSIONS
 elif page == "🕵️ Confessions":
     st.title("🕵️ Anonymous Confessions")
     if require_student():
@@ -1101,7 +1114,7 @@ elif page == "🕵️ Confessions":
                 ex("DELETE FROM confessions WHERE id=?", (c['id'],))
                 st.rerun()
 
-# ---------- GPA / CGPA ----------
+# ---------------------------------------------------- AUTOMATIC GPA / CGPA CALCULATOR
 elif page == "🎓 GPA / CGPA Calculator":
     st.title("🎓 Automatic GPA / CGPA Calculator")
     st.info("🔒 100% Private — only you see your grades. Units are pre-set; just choose your grade.")
@@ -1135,82 +1148,22 @@ elif page == "🎓 GPA / CGPA Calculator":
         cgpa = (prev_points + total_points) / (prev_credits + total_credits)
         st.info(f"### Your CGPA: **{cgpa:.2f}** (total credits: {prev_credits + total_credits})")
 
-# ---------- PERSONAL NOTES ----------
-elif page == "📝 My Notes":
-    if not me:
-        st.warning("Please sign in to view your private notes.")
-        st.stop()
-    st.title("📝 My Personal Study Notes & To-Do")
-    st.caption("🔒 Only you can see your notes.")
-    with st.form("add_note", clear_on_submit=True):
-        col1, col2, col3 = st.columns([2, 3, 2])
-        n_unit = col1.text_input("Unit code", placeholder="STA 2240")
-        n_title = col2.text_input("Title", placeholder="Revise Chapter 3")
-        n_text = col3.text_input("Details", placeholder="Read pages 45-60")
-        if st.form_submit_button("Save Note 💾"):
-            if n_unit.strip() and n_title.strip() and n_text.strip():
-                ex("INSERT INTO personal_notes (reg_number, unit_code, title, note_text) VALUES (?,?,?,?)",
-                   (me['reg'], norm_unit(n_unit), n_title.strip()[:120], n_text.strip()[:500]))
-                st.success("Note saved!")
-                st.rerun()
-    st.divider()
-    notes = q("SELECT id, unit_code, title, note_text, is_done, created_at FROM personal_notes WHERE reg_number=? ORDER BY id DESC", (me['reg'],))
-    if not notes:
-        st.info("You have no notes yet.")
-    for note in notes:
-        c1, c2, c3 = st.columns([5, 1, 1])
-        status = "✅" if note["is_done"] else "⬜"
-        c1.markdown(f"{status} **{note['unit_code']}** · {note['title']} — {note['note_text']}")
-        c1.caption(f"Added {note['created_at'].strftime('%d %b %Y %I:%M %p')}")
-        if c2.button("✔️" if not note["is_done"] else "↩️", key=f"toggle_note_{note['id']}"):
-            ex("UPDATE personal_notes SET is_done = NOT is_done WHERE id=?", (note['id'],))
-            st.rerun()
-        if c3.button("🗑️", key=f"del_note_{note['id']}"):
-            ex("DELETE FROM personal_notes WHERE id=?", (note['id'],))
-            st.rerun()
-
-# ---------- EXAMS ----------
-elif page == "📅 Exams":
-    st.title("📅 Exams & CATs")
-    if is_admin:
-        with st.form("add_exam", clear_on_submit=True):
-            st.subheader("➕ Add Exam / CAT")
-            e_unit = st.text_input("Unit code", placeholder="STA 2240")
-            e_title = st.text_input("Title", placeholder="CAT 2")
-            e_date = st.date_input("Exam date")
-            e_time = st.time_input("Exam time")
-            e_loc = st.text_input("Location", placeholder="JSM 101")
-            if st.form_submit_button("Add Exam 📅"):
-                if e_unit.strip() and e_title.strip():
-                    dt = datetime.combine(e_date, e_time).replace(tzinfo=EAT)
-                    ex("INSERT INTO exams (unit_code, title, exam_date, location, created_by) VALUES (?,?,?,?,?)",
-                       (norm_unit(e_unit), e_title.strip(), dt, e_loc.strip(), "Admin"))
-                    st.success("Exam added!")
-                    st.rerun()
-        st.divider()
-    exams = q("SELECT id, unit_code, title, exam_date, location FROM exams ORDER BY exam_date ASC")
-    if not exams: st.info("No exams yet.")
-    for e in exams:
-        edt = e['exam_date'].astimezone(EAT) if e['exam_date'].tzinfo else e['exam_date']
-        st.markdown(f"**{e['unit_code']}** · {e['title']} — 📅 {edt.strftime('%d %b %Y, %I:%M %p')} 📍 {e['location'] or 'TBC'}")
-        if is_admin and st.button("🗑️", key=f"del_exam_{e['id']}"):
-            ex("DELETE FROM exams WHERE id=?", (e['id'],))
-            st.rerun()
-
-# ---------- NOTIFICATIONS ----------
+# ------------------------------------------------------- NOTIFICATIONS (FIXED FOR ALL OLD & NEW PMs)
 elif page == "🔔 Notifications":
     st.title("🔔 Notifications")
     st.write("Your recent activity alerts and private messages.")
     if not me:
         st.warning("Please sign in to view your notifications.")
         st.stop()
-    my_notifs = q("SELECT id, message, date, is_read, pm_id, reply_to_text, is_broadcast FROM notifications WHERE user_reg = ? ORDER BY id DESC", (me['reg'],))
+
+    my_notifs = q("SELECT id, message, date, is_read, pm_id, reply_to_text FROM notifications WHERE user_reg = ? ORDER BY id DESC", (me['reg'],))
     if not my_notifs:
         st.info("You have no notifications yet.")
     else:
         if st.button("Mark all as read ✅"):
             ex("UPDATE notifications SET is_read = TRUE WHERE user_reg = ?", (me['reg'],))
             st.rerun()
+
         for n in my_notifs:
             msg = n['message'] or ""
             unread_dot = "🔵" if not n['is_read'] else "⚪"
@@ -1221,17 +1174,29 @@ elif page == "🔔 Notifications":
             pm = None
             if pm_id:
                 rows = q("SELECT id, sender_name, sender_reg, receiver_name, receiver_reg, message, audio_data, date FROM private_messages WHERE id = ?", (pm_id,))
-                if rows: pm = rows[0]
+                if rows:
+                    pm = rows[0]
 
+            # Fallback for OLD notifications with pm_id = NULL
             if not pm and is_pm_related:
                 if "replied to your private message" in msg.lower():
                     replier = msg.split(" replied")[0].strip()
-                    rows = q("SELECT id, sender_name, sender_reg, receiver_name, receiver_reg, message, audio_data, date FROM private_messages WHERE receiver_reg = ? AND sender_name = ? ORDER BY id DESC LIMIT 1", (me['reg'], replier))
-                    if rows: pm = rows[0]
+                    rows = q(
+                        "SELECT id, sender_name, sender_reg, receiver_name, receiver_reg, message, audio_data, date "
+                        "FROM private_messages WHERE receiver_reg = ? AND sender_name = ? ORDER BY id DESC LIMIT 1",
+                        (me['reg'], replier),
+                    )
+                    if rows:
+                        pm = rows[0]
                 else:
                     sender_part = msg.split(" sent you")[0].strip()
-                    rows = q("SELECT id, sender_name, sender_reg, receiver_name, receiver_reg, message, audio_data, date FROM private_messages WHERE receiver_reg = ? AND sender_name = ? ORDER BY id DESC LIMIT 1", (me['reg'], sender_part))
-                    if rows: pm = rows[0]
+                    rows = q(
+                        "SELECT id, sender_name, sender_reg, receiver_name, receiver_reg, message, audio_data, date "
+                        "FROM private_messages WHERE receiver_reg = ? AND sender_name = ? ORDER BY id DESC LIMIT 1",
+                        (me['reg'], sender_part),
+                    )
+                    if rows:
+                        pm = rows[0]
 
             if pm:
                 p = pm
@@ -1249,34 +1214,42 @@ elif page == "🔔 Notifications":
                 st.markdown(card_html, unsafe_allow_html=True)
                 if p.get('audio_data'):
                     st.audio(bytes(p['audio_data']), format="audio/wav")
+
                 other_name = p['sender_name'] if p['receiver_reg'] == me['reg'] else p['receiver_name']
                 other_reg = p['sender_reg'] if p['receiver_reg'] == me['reg'] else p['receiver_reg']
+
                 with st.form(f"notif_reply_{n['id']}", clear_on_submit=True):
                     st.caption(f"↳ Replying to **{other_name}** (From: You → To: {other_name})")
                     reply_text = st.text_input("Reply privately", placeholder=f"Reply to {other_name}...", key=f"nr_{n['id']}")
                     if st.form_submit_button("Send Reply 🔒"):
                         if reply_text.strip() and check_cooldown():
-                            ex("INSERT INTO private_messages (sender_name, sender_reg, receiver_name, receiver_reg, message, date) VALUES (?,?,?,?,?,?)",
-                               (me["name"], me["reg"], other_name, other_reg, reply_text.strip()[:500], datetime.now(EAT)))
-                            new_pm = q("SELECT id FROM private_messages WHERE sender_reg=? AND receiver_reg=? ORDER BY id DESC LIMIT 1", (me["reg"], other_reg))
+                            ex(
+                                "INSERT INTO private_messages (sender_name, sender_reg, receiver_name, receiver_reg, message, date) "
+                                "VALUES (?,?,?,?,?,?)",
+                                (me["name"], me["reg"], other_name, other_reg, reply_text.strip()[:500], datetime.now(EAT)),
+                            )
+                            new_pm = q("SELECT id FROM private_messages WHERE sender_reg=? AND receiver_reg=? ORDER BY id DESC LIMIT 1",
+                                       (me["reg"], other_reg))
                             new_pm_id = new_pm[0]['id'] if new_pm else None
                             ex("INSERT INTO notifications (user_reg, message, date, pm_id, reply_to_text) VALUES (?,?,?,?,?)",
                                (other_reg, f"{me['name']} replied to your private message.", datetime.now(EAT), new_pm_id, p['message'][:200]))
                             st.rerun()
+                        elif not reply_text.strip():
+                            st.warning("Write a reply first.")
             else:
-                clean_msg = render_markdown_clean(msg)
-                if is_pm_related:
-                    st.markdown(f"<div class='pm-notif-card'><div>{unread_dot} <b>{clean_msg}</b></div><div class='meta'>🕒 {n['date'].strftime('%Y-%m-%d %I:%M %p')}</div></div>", unsafe_allow_html=True)
-                else:
-                    st.markdown(f"<div class='broadcast-card'><div>{unread_dot} {clean_msg}</div><div class='meta' style='margin-top:6px;'>Received on {n['date'].strftime('%Y-%m-%d %I:%M %p')}</div></div>", unsafe_allow_html=True)
+                with st.container(border=True):
+                    st.markdown(f"{unread_dot} **{msg}**" if not n['is_read'] else f"⚪ {msg}")
+                    st.caption(f"Received on {n['date'].strftime('%Y-%m-%d %I:%M %p')}")
 
-# ---------- LIVE CHAT ----------
+# -------------------------------------------------------------- LIVE CHAT
 elif page == "⚡ Live Chat":
     st.title("⚡ Live Chat Room")
     if is_admin and st.button("🗑️ Clear AM chat history", type="primary", key="btn_clear_chat"):
-        ex("DELETE FROM chat"); st.rerun()
+        ex("DELETE FROM chat")
+        st.rerun()
     st.divider()
     tab_am, tab_pm = st.tabs(["📢 AM (All Members)", "🔒 PM (Private Messages)"])
+
     with tab_am:
         st.subheader("📢 All Members Chat (AM)")
         rows = q("SELECT name, message, date FROM (SELECT * FROM chat ORDER BY id DESC LIMIT 50) AS t ORDER BY id")
@@ -1290,6 +1263,7 @@ elif page == "⚡ Live Chat":
                         ex("INSERT INTO chat (name, reg_number, message, date) VALUES (?,?,?,?)",
                            (me["name"], me["reg"], msg.strip()[:500], datetime.now(EAT)))
                         st.rerun()
+
     with tab_pm:
         st.subheader("🔒 Private Messages (PM) — Text or Voice Note")
         if not me and not is_admin:
@@ -1303,14 +1277,21 @@ elif page == "⚡ Live Chat":
                 idx = options.index(choice)
                 target_name = students[idx]["name"]
                 target_reg = students[idx]["reg_number"]
-                pm_rows = q("SELECT id, sender_name, sender_reg, receiver_name, receiver_reg, message, audio_data, date FROM private_messages WHERE (sender_reg = ? AND receiver_reg = ?) OR (sender_reg = ? AND receiver_reg = ?) ORDER BY id ASC",
-                            (sender["reg"], target_reg, target_reg, sender["reg"]))
+
+                pm_rows = q(
+                    "SELECT id, sender_name, sender_reg, receiver_name, receiver_reg, message, audio_data, date "
+                    "FROM private_messages "
+                    "WHERE (sender_reg = ? AND receiver_reg = ?) OR (sender_reg = ? AND receiver_reg = ?) "
+                    "ORDER BY id ASC",
+                    (sender["reg"], target_reg, target_reg, sender["reg"]),
+                )
                 for pm in pm_rows:
                     mine = pm["sender_reg"] == sender["reg"]
                     who = "🟢 You" if mine else f"🔵 {safe(pm['sender_name'])}"
                     st.markdown(f"<div class='reply-text'><b>{who}</b> → {safe(pm['receiver_name'])}: {safe(pm['message'])}<div class='meta'>{format_eat_time(pm['date'])}</div></div>", unsafe_allow_html=True)
                     if pm.get('audio_data'):
                         st.audio(bytes(pm['audio_data']), format="audio/wav")
+
                 with st.form("send_pm", clear_on_submit=True):
                     pm_text = st.text_input("Private message", placeholder=f"Message {target_name} privately...")
                     audio_up = st.file_uploader("🎙️ Or attach a voice note (WAV/MP3)", type=["wav", "mp3"], key="pm_audio")
@@ -1319,13 +1300,14 @@ elif page == "⚡ Live Chat":
                         if (pm_text.strip() or audio_bytes) and check_cooldown():
                             ex("INSERT INTO private_messages (sender_name, sender_reg, receiver_name, receiver_reg, message, audio_data, date) VALUES (?,?,?,?,?,?,?)",
                                (sender["name"], sender["reg"], target_name, target_reg, pm_text.strip()[:500] or "[Voice Note]", audio_bytes, datetime.now(EAT)))
-                            new_pm = q("SELECT id FROM private_messages WHERE sender_reg=? AND receiver_reg=? ORDER BY id DESC LIMIT 1", (sender["reg"], target_reg))
+                            new_pm = q("SELECT id FROM private_messages WHERE sender_reg=? AND receiver_reg=? ORDER BY id DESC LIMIT 1",
+                                       (sender["reg"], target_reg))
                             new_pm_id = new_pm[0]['id'] if new_pm else None
                             ex("INSERT INTO notifications (user_reg, message, date, pm_id) VALUES (?, ?, ?, ?)",
                                (target_reg, f"{sender['name']} sent you a private message.", datetime.now(EAT), new_pm_id))
                             st.rerun()
 
-# ---------- STUDENT DASHBOARD ----------
+# ------------------------------------------------------- STUDENT DASHBOARD
 elif page == "🎓 My Dashboard":
     if not me:
         st.warning("Please sign in from the sidebar.")
@@ -1339,62 +1321,33 @@ elif page == "🎓 My Dashboard":
     col2.metric("Study Groups Created", my_groups)
     col3.metric("Resources Uploaded", my_resources)
 
-# ---------- STUDENT PROFILE ----------
-elif page == "🖼️ My Profile":
-    if not me:
-        st.warning("Please sign in to manage your profile.")
+# ------------------------------------------------------- ADMIN ANALYTICS
+elif page == "📊 Admin Analytics":
+    if not is_admin:
+        st.error("⛔ Access Denied.")
         st.stop()
-    st.title("🖼️ My Profile")
-    prof = q("SELECT bio, github, linkedin FROM student_profiles WHERE reg_number = ?", (me['reg'],))
-    bio = prof[0]['bio'] if prof else ""
-    github = prof[0]['github'] if prof else ""
-    linkedin = prof[0]['linkedin'] if prof else ""
-    with st.form("profile_form"):
-        new_bio = st.text_area("Short bio", value=bio, placeholder="BSc Statistics student, passionate about data...")
-        new_github = st.text_input("GitHub username or URL", value=github)
-        new_linkedin = st.text_input("LinkedIn URL", value=linkedin)
-        if st.form_submit_button("Save Profile 💾"):
-            if prof:
-                ex("UPDATE student_profiles SET bio=?, github=?, linkedin=?, updated_at=NOW() WHERE reg_number=?",
-                   (new_bio.strip(), new_github.strip(), new_linkedin.strip(), me['reg']))
-            else:
-                ex("INSERT INTO student_profiles (reg_number, bio, github, linkedin) VALUES (?,?,?,?)",
-                   (me['reg'], new_bio.strip(), new_github.strip(), new_linkedin.strip()))
-            st.success("Profile saved!")
-            st.rerun()
+    st.title("📊 Admin Analytics Dashboard")
+    col1, col2, col3, col4 = st.columns(4)
+    col1.metric("Students", q("SELECT COUNT(*) as c FROM students")[0]['c'])
+    col2.metric("Questions", q("SELECT COUNT(*) as c FROM questions")[0]['c'])
+    col3.metric("Replies", q("SELECT COUNT(*) as c FROM replies")[0]['c'])
+    col4.metric("Resources", q("SELECT COUNT(*) as c FROM resources")[0]['c'])
     st.divider()
-    st.subheader("📋 Class Profiles")
-    profiles = q("SELECT s.name, s.reg_number, p.bio, p.github, p.linkedin FROM students s LEFT JOIN student_profiles p ON s.reg_number = p.reg_number ORDER BY s.name")
-    for p in profiles:
-        with st.container(border=True):
-            st.markdown(f"**{p['name']}** · `{mask_reg(p['reg_number'])}`")
-            if p['bio']: st.caption(p['bio'])
-            links = []
-            if p['github']: links.append(f"[GitHub]({p['github']})")
-            if p['linkedin']: links.append(f"[LinkedIn]({p['linkedin']})")
-            if links: st.markdown(" · ".join(links))
+    st.subheader("📣 Broadcast a Notification")
+    with st.form("broadcast_form", clear_on_submit=True):
+        target = st.text_input("Target reg number (blank = ALL)")
+        broadcast_msg = st.text_area("Broadcast message")
+        if st.form_submit_button("Send Broadcast 📢"):
+            if broadcast_msg.strip():
+                if target.strip():
+                    ex("INSERT INTO notifications (user_reg, message) VALUES (?, ?)", (norm_reg(target), broadcast_msg.strip()[:500]))
+                else:
+                    for r in q("SELECT reg_number FROM students"):
+                        ex("INSERT INTO notifications (user_reg, message) VALUES (?, ?)", (r['reg_number'], broadcast_msg.strip()[:500]))
+                st.success("Broadcast sent.")
+                st.rerun()
 
-# ---------- LEADERBOARD ----------
-elif page == "🏆 Leaderboard":
-    st.title("🏆 Contribution Leaderboard")
-    st.write("Celebrating classmates who help the squad learn! 🤝")
-    rows = q("""
-        SELECT name, COUNT(*) as pts FROM (
-            SELECT name FROM questions
-            UNION ALL SELECT reply_name AS name FROM replies
-            UNION ALL SELECT uploader AS name FROM resources
-            UNION ALL SELECT uploader AS name FROM lecture_bps
-            UNION ALL SELECT creator_name AS name FROM study_groups
-        ) t WHERE name IS NOT NULL GROUP BY name ORDER BY pts DESC LIMIT 20
-    """)
-    if not rows:
-        st.info("No contributions yet.")
-    else:
-        for i, r in enumerate(rows, 1):
-            emoji = "🥇" if i == 1 else "🥈" if i == 2 else "🥉" if i == 3 else "🏅"
-            st.markdown(f"{emoji} **{r['name']}** — {r['pts']} points")
-
-# ---------- TIMETABLE EDITOR ----------
+# ------------------------------------------------------- TIMETABLE EDITOR
 elif page == "🧮 Timetable Editor":
     if not is_admin:
         st.error("⛔ Admin only.")
@@ -1421,107 +1374,3 @@ elif page == "🧮 Timetable Editor":
         if c2.button("🗑️", key=f"del_tt_{r['id']}"):
             ex("DELETE FROM timetable_lectures WHERE id=?", (r['id'],))
             st.rerun()
-
-# ---------- ADMIN CLEANUP ----------
-elif page == "🧹 Admin Cleanup":
-    if not is_admin:
-        st.error("⛔ Admin only.")
-        st.stop()
-    st.title("🧹 Admin Cleanup Tools")
-    with st.form("cleanup_form"):
-        days = st.number_input("Delete records older than X days", min_value=1, max_value=365, value=30)
-        table = st.selectbox("Which table?", ["chat", "confessions", "private_messages", "replies"])
-        confirm = st.checkbox("I understand this is permanent")
-        if st.form_submit_button("Delete Old Records 🗑️"):
-            if not confirm:
-                st.warning("Please confirm first.")
-            else:
-                cutoff = (datetime.now(EAT) - timedelta(days=int(days))).isoformat()
-                ex(f"DELETE FROM {table} WHERE date < ?", (cutoff,))
-                st.success(f"Deleted old records from {table}.")
-                st.rerun()
-
-# ---------- ADMIN ANALYTICS ----------
-elif page == "📊 Admin Analytics":
-    if not is_admin:
-        st.error("⛔ Access Denied.")
-        st.stop()
-    st.title("📊 Admin Analytics Dashboard")
-    col1, col2, col3, col4 = st.columns(4)
-    col1.metric("Students", q("SELECT COUNT(*) as c FROM students")[0]['c'])
-    col2.metric("Questions", q("SELECT COUNT(*) as c FROM questions")[0]['c'])
-    col3.metric("Replies", q("SELECT COUNT(*) as c FROM replies")[0]['c'])
-    col4.metric("Resources", q("SELECT COUNT(*) as c FROM resources")[0]['c'])
-    st.divider()
-    st.subheader("📣 Broadcast a Notification")
-    with st.form("broadcast_form", clear_on_submit=True):
-        target = st.text_input("Target reg number (blank = ALL)")
-        broadcast_msg = st.text_area("Broadcast message")
-        if st.form_submit_button("Send Broadcast 📢"):
-            if broadcast_msg.strip():
-                if target.strip():
-                    ex("INSERT INTO notifications (user_reg, message, is_broadcast) VALUES (?, ?, TRUE)",
-                       (norm_reg(target), broadcast_msg.strip()[:1000]))
-                else:
-                    for r in q("SELECT reg_number FROM students"):
-                        ex("INSERT INTO notifications (user_reg, message, is_broadcast) VALUES (?, ?, TRUE)",
-                           (r['reg_number'], broadcast_msg.strip()[:1000]))
-                st.success("Broadcast sent.")
-                st.rerun()
-    st.divider()
-    st.subheader("🗂️ Broadcast History & Management")
-    broadcasts = q("SELECT id, user_reg, message, date, is_read FROM notifications WHERE is_broadcast = TRUE ORDER BY id DESC LIMIT 50")
-    if not broadcasts:
-        st.info("No broadcasts sent yet.")
-    for b in broadcasts:
-        c1, c2 = st.columns([6, 1])
-        with c1:
-            status = "🟢 Read" if b['is_read'] else "🔵 Unread"
-            st.markdown(f"<div class='broadcast-card'><div>{render_markdown_clean(b['message'])}</div><div class='meta'>📤 To: <b>{safe(b['user_reg'])}</b> · {status} · 🕒 {b['date'].strftime('%Y-%m-%d %I:%M %p')}</div></div>", unsafe_allow_html=True)
-        with c2:
-            if st.button("🗑️ Delete", key=f"del_broadcast_{b['id']}"):
-                ex("DELETE FROM notifications WHERE id=?", (b['id'],))
-                st.rerun()
-
-# ---------- ATTENDANCE REPORT (ADMIN) ----------
-elif page == "📋 Attendance Report":
-    if not is_admin:
-        st.error("⛔ Admin only.")
-        st.stop()
-    st.title("📋 Attendance Report")
-    all_dates = [r['date'] for r in q("SELECT DISTINCT date FROM attendance ORDER BY date DESC")]
-    if not all_dates:
-        st.info("No attendance data recorded yet.")
-    else:
-        sel_date = st.selectbox("Filter by date", ["All dates"] + all_dates)
-        if sel_date == "All dates":
-            rows = q("""
-                SELECT a.reg_number, s.name, a.lecture_code, a.date
-                FROM attendance a LEFT JOIN students s ON a.reg_number = s.reg_number
-                ORDER BY a.date DESC, a.lecture_code
-            """)
-        else:
-            rows = q("""
-                SELECT a.reg_number, s.name, a.lecture_code, a.date
-                FROM attendance a LEFT JOIN students s ON a.reg_number = s.reg_number
-                WHERE a.date = ? ORDER BY a.lecture_code
-            """, (sel_date,))
-        if not rows:
-            st.warning("No attendance records for this filter.")
-        else:
-            st.success(f"Total attendance records: {len(rows)}")
-            summary = {}
-            for r in rows:
-                summary.setdefault(r['lecture_code'], []).append(f"{r['name'] or r['reg_number']} ({r['reg_number']})")
-            for code, names in summary.items():
-                with st.container(border=True):
-                    st.markdown(f"### {code} — {len(names)} student(s)")
-                    for n in names:
-                        st.markdown(f"- {n}")
-            buf = io.StringIO()
-            writer = csv.writer(buf)
-            writer.writerow(["reg_number", "name", "lecture_code", "date"])
-            for r in rows:
-                writer.writerow([r['reg_number'], r['name'] or "", r['lecture_code'], r['date']])
-            st.download_button("⬇️ Download Attendance CSV", data=buf.getvalue().encode("utf-8"),
-                               file_name="attendance_report.csv", mime="text/csv")
