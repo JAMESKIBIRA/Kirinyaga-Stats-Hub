@@ -64,7 +64,6 @@ def go(page_name):
     st.session_state.page = page_name
 
 def to_eat(dt_val):
-    """Safely convert any datetime/date/string to timezone-aware EAT datetime."""
     if dt_val is None:
         return None
     if isinstance(dt_val, str):
@@ -356,7 +355,7 @@ def init_db():
 
 init_db()
 
-# ------------------------------------------------------------- 3. TIMETABLE + ALARM
+# ------------------------------------------------------------- 3. TIMETABLE + ALARM (2x ring: 60 min & 30 min before)
 TIMETABLE = {
     "Monday": [],
     "Tuesday": [
@@ -439,7 +438,9 @@ def auto_alarm_component():
             }, 350);
         } catch(e) {}
     }
-    let lastAlertMin = -1;
+    // Track which rings already played (60min and 30min)
+    let alerted60 = {};
+    let alerted30 = {};
     function autoCheck() {
         const nowUtc = new Date();
         const nowEat = new Date(nowUtc.getTime() + (nowUtc.getTimezoneOffset() * 60000) + (3 * 3600000));
@@ -448,19 +449,76 @@ def auto_alarm_component():
             const start = new Date(nowEat);
             start.setHours(s.h, s.m, 0, 0);
             const diffMin = Math.round((start - nowEat) / 60000);
-            if (diffMin > 0 && diffMin <= 60 && diffMin !== lastAlertMin) {
-                lastAlertMin = diffMin;
-                const msg = `🚨 ${s.code} · ${s.name} starts in ${diffMin} min at ${s.venue}`;
-                if ("Notification" in window && Notification.permission === "granted") {
-                    new Notification("Kirinyaga Stats Hub — Lecture Alarm", { body: msg });
+            const key = `${s.code}-${start.toISOString()}`;
+            if (diffMin <= 60 && diffMin >= 55 && !alerted60[key]) {
+                alerted60[key] = true;
+                const msg = `🔔 Reminder: ${s.code} · ${s.name} starts in 1 hour (${s.venue})`;
+                if (Notification.permission === "granted") {
+                    new Notification("Kirinyaga Stats Hub — 1 Hour Warning", { body: msg });
                 }
                 beepAlarm();
-                return;
+            } else if (diffMin <= 30 && diffMin >= 25 && !alerted30[key]) {
+                alerted30[key] = true;
+                const msg = `🚨 Final Call: ${s.code} · ${s.name} starts in 30 min (${s.venue})`;
+                if (Notification.permission === "granted") {
+                    new Notification("Kirinyaga Stats Hub — 30 Min Warning", { body: msg });
+                }
+                beepAlarm();
             }
         }
     }
     autoCheck();
-    setInterval(autoCheck, 30000);
+    setInterval(autoCheck, 15000);
+    </script>
+    """, height=0)
+
+# ---- NEW: Browser Notification + Sound for new Notifications/PMs ----
+def notification_pop_component(user_reg):
+    st.components.v1.html(f"""
+    <script>
+    if ("Notification" in window && Notification.permission !== "granted") {{
+        Notification.requestPermission();
+    }}
+    let lastNotifId = {int(st.session_state.get("last_notif_id", 0))};
+    function beep() {{
+        try {{
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = 1000;
+            gain.gain.value = 0.4;
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            osc.stop(ctx.currentTime + 0.25);
+        }} catch(e) {{}}
+    }}
+    function pollNotifications() {{
+        fetch("https://kirinyaga-stats-james.streamlit.app/?poll=1&user={user_reg}")
+            .then(() => {{}}).catch(() => {{}});
+    }}
+    // Detect page title changes or UI refresh
+    let lastCount = {int(st.session_state.get("unread_count", 0))};
+    function checkNew() {{
+        const unreadText = document.title;
+        if (unreadText.includes("(")) {{
+            const m = unreadText.match(/\\((\\d+)\\)/);
+            if (m) {{
+                const count = parseInt(m[1]);
+                if (count > lastCount) {{
+                    beep();
+                    if (Notification.permission === "granted") {{
+                        new Notification("Kirinyaga Stats Hub — New Notification!", {{
+                            body: "You have a new notification or private message."
+                        }});
+                    }}
+                    lastCount = count;
+                }}
+            }}
+        }}
+    }}
+    setInterval(checkNew, 10000);
     </script>
     """, height=0)
 
@@ -583,6 +641,8 @@ page = st.session_state.page
 is_admin = st.session_state.is_admin
 
 auto_alarm_component()
+if me:
+    notification_pop_component(me['reg'])
 
 if page in ("🏠 Home", "📅 Timetable"):
     alarm = check_upcoming_lecture_alarm()
@@ -606,7 +666,6 @@ if page == "🏠 Home":
     st.markdown(f"<h1 style='text-align: center;'>{greeting}</h1>", unsafe_allow_html=True)
     st.markdown("<p style='text-align: center; font-size: 18px;'>One place for BSc Statistics students at Kirinyaga University: timetable, notes, notices and class discussion.</p>", unsafe_allow_html=True)
 
-    # FIXED: Multi-Exam Countdown (safe EAT timezone handling)
     now = datetime.now(EAT)
     upcoming = q("SELECT unit_code, title, exam_date, location FROM exams ORDER BY exam_date ASC")
     upcoming_clean = []
@@ -1248,7 +1307,6 @@ elif page == "📊 Admin Analytics":
 
     with tab_charts:
         st.subheader("📈 Analytics Charts")
-        st.markdown("#### Platform Overview")
         chart_data = {
             "Students": total_students,
             "Questions": total_questions,
@@ -1262,16 +1320,14 @@ elif page == "📊 Admin Analytics":
         st.markdown("#### Resource Vault by Unit")
         unit_rows = q("SELECT unit_code, COUNT(*) as c FROM resources GROUP BY unit_code ORDER BY c DESC")
         if unit_rows:
-            unit_chart = {r['unit_code']: r['c'] for r in unit_rows}
-            st.bar_chart(unit_chart)
+            st.bar_chart({r['unit_code']: r['c'] for r in unit_rows})
         else:
             st.caption("No resources uploaded yet.")
 
         st.markdown("#### Attendance per Lecture Code")
         att_rows = q("SELECT lecture_code, COUNT(*) as c FROM attendance GROUP BY lecture_code ORDER BY c DESC")
         if att_rows:
-            att_chart = {r['lecture_code']: r['c'] for r in att_rows}
-            st.bar_chart(att_chart)
+            st.bar_chart({r['lecture_code']: r['c'] for r in att_rows})
         else:
             st.caption("No attendance recorded yet.")
 
