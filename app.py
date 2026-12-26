@@ -32,7 +32,80 @@ def render_markdown_clean(text):
     t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
     return t
 
-# --- Theme & Christmas & Daily Verse State ---
+def hash_pin(pin, salt_hex, iterations=PIN_ITERATIONS):
+    return hashlib.pbkdf2_hmac("sha256", pin.encode(), bytes.fromhex(salt_hex), iterations).hex()
+
+def verify_pin(pin, salt_hex, stored_hash):
+    if hmac.compare_digest(hash_pin(pin, salt_hex, PIN_ITERATIONS), stored_hash):
+        return True, False
+    if hmac.compare_digest(hash_pin(pin, salt_hex, 100_000), stored_hash):
+        return True, True
+    return False, False
+
+def valid_pin(pin):
+    return pin.isdigit() and 4 <= len(pin) <= 6
+
+def norm_reg(s):
+    return re.sub(r"\s+", "", s.strip().upper())
+
+def mask_reg(reg):
+    parts = reg.split("/")
+    if len(parts) == 4:
+        return f"{parts[0]}/{parts[1]}/•••••/{parts[3]}"
+    return reg
+
+def require_student():
+    me = st.session_state.student
+    if not me:
+        st.info("🎓 Sign in from the sidebar with your reg number and PIN.")
+    return me
+
+def go(page_name):
+    st.session_state.page = page_name
+
+def format_eat_time(dt_val):
+    if dt_val is None:
+        return ""
+    if isinstance(dt_val, str):
+        try:
+            dt_val = datetime.fromisoformat(dt_val)
+        except Exception:
+            return dt_val
+    if dt_val.tzinfo is None:
+        dt_val = dt_val.replace(tzinfo=timezone.utc).astimezone(EAT)
+    else:
+        dt_val = dt_val.astimezone(EAT)
+    return dt_val.strftime("%I:%M %p").lstrip("0")
+
+def check_cooldown():
+    last = st.session_state.get("last_post_ts", 0)
+    if time.time() - last < POST_COOLDOWN_SEC:
+        remaining = int(POST_COOLDOWN_SEC - (time.time() - last))
+        st.warning(f"⏳ Slow down! Try again in {remaining}s.")
+        return False
+    st.session_state["last_post_ts"] = time.time()
+    return True
+
+def render_pdf_preview(file_bytes, file_name):
+    if file_name.lower().endswith(".pdf"):
+        b64 = base64.b64encode(file_bytes).decode("utf-8")
+        st.markdown(
+            f'<iframe src="data:application/pdf;base64,{b64}" width="100%" height="500" '
+            f'style="border:1px solid #444; border-radius:8px;" type="application/pdf"></iframe>',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.caption("Preview available for PDF files only — use Download for DOCX.")
+
+def wa_share_link(text):
+    return "https://wa.me/?text=" + urllib.parse.quote(text)
+
+def norm_unit(s):
+    s = re.sub(r"\s+", "", s.strip().upper())
+    m = re.match(r"^([A-Z]{2,4})(\d{3,4})$", s)
+    return f"{m.group(1)} {m.group(2)}" if m else s
+
+# ---------------------------------------------------------------- THEME + CHRISTMAS + VERSE STATE
 if "dark_mode" not in st.session_state:
     st.session_state.dark_mode = False
 if "christmas_mode" not in st.session_state:
@@ -49,23 +122,12 @@ st.session_state.christmas_mode = christmas_mode
 show_verse = st.sidebar.toggle("📖 Daily Bible Verse", value=st.session_state.show_verse, key="verse_toggle")
 st.session_state.show_verse = show_verse
 
-# --- Christmas Mode: Falling Snow + Festive Banner ---
 if christmas_mode:
     st.markdown("""
     <style>
-        .snowflake {
-            position: fixed; top: -10px; color: white; font-size: 1.2em;
-            pointer-events: none; z-index: 9999; animation: fall linear infinite;
-        }
+        .snowflake { position: fixed; top: -10px; color: white; font-size: 1.2em; pointer-events: none; z-index: 9999; animation: fall linear infinite; }
         @keyframes fall { to { transform: translateY(105vh); } }
-        .xmas-banner {
-            background: linear-gradient(90deg, #b91c1c 0%, #15803d 50%, #b91c1c 100%);
-            color: #fff !important; text-align: center;
-            padding: 10px 15px; border-radius: 12px;
-            font-weight: 800; font-size: 16px; letter-spacing: 0.5px;
-            box-shadow: 0 4px 14px rgba(0,0,0,0.25); margin-bottom: 14px;
-            border: 2px solid #fde047;
-        }
+        .xmas-banner { background: linear-gradient(90deg, #b91c1c 0%, #15803d 50%, #b91c1c 100%); color: #fff !important; text-align: center; padding: 10px 15px; border-radius: 12px; font-weight: 800; font-size: 16px; letter-spacing: 0.5px; box-shadow: 0 4px 14px rgba(0,0,0,0.25); margin-bottom: 14px; border: 2px solid #fde047; }
     </style>
     <div class="xmas-banner">
         🎄✨ Merry Christmas from Kirinyaga Stats Hub! ✨🎄<br>
@@ -90,7 +152,6 @@ if christmas_mode:
     </script>
     """, unsafe_allow_html=True)
 
-# --- Theme CSS ---
 if dark_mode:
     st.markdown("""
     <style>
@@ -230,10 +291,8 @@ def db():
                 st.stop()
             time.sleep(2)
 
-
 def _fix(sql):
     return sql.replace("?", "%s").replace(" LIKE ", " ILIKE ")
-
 
 def q(sql, params=()):
     try:
@@ -245,7 +304,6 @@ def q(sql, params=()):
         st.error(f"Database read error: {e}")
         return []
 
-
 def ex(sql, params=()):
     try:
         with closing(db()) as conn:
@@ -256,13 +314,6 @@ def ex(sql, params=()):
     except psycopg2.Error as e:
         st.error(f"Database write error: {e}")
         return False
-
-
-def norm_unit(s):
-    s = re.sub(r"\s+", "", s.strip().upper())
-    m = re.match(r"^([A-Z]{2,4})(\d{3,4})$", s)
-    return f"{m.group(1)} {m.group(2)}" if m else s
-
 
 def init_db():
     with closing(db()) as conn:
@@ -282,6 +333,8 @@ def init_db():
             cur.execute("CREATE TABLE IF NOT EXISTS saved_resources (id SERIAL PRIMARY KEY, user_reg TEXT, resource_type TEXT, resource_id INTEGER, saved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE(user_reg, resource_type, resource_id))")
             cur.execute("CREATE TABLE IF NOT EXISTS group_chat (id SERIAL PRIMARY KEY, group_id INTEGER, name TEXT, reg_number TEXT, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
             cur.execute("CREATE TABLE IF NOT EXISTS timetable_lectures (id SERIAL PRIMARY KEY, day_name TEXT, time_str TEXT, unit_code TEXT, unit_name TEXT, venue TEXT, start_h INTEGER, start_m INTEGER)")
+            # NEW: Multi-Exam table
+            cur.execute("CREATE TABLE IF NOT EXISTS exams (id SERIAL PRIMARY KEY, unit_code TEXT, title TEXT, exam_date TIMESTAMP, location TEXT, created_by TEXT)")
             for alter in [
                 "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS pm_id INTEGER",
                 "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS reply_to_text TEXT",
@@ -295,82 +348,9 @@ def init_db():
                     pass
         conn.commit()
 
-
 init_db()
 
-
-# ------------------------------------------------------------- 3. HELPERS
-def hash_pin(pin, salt_hex, iterations=PIN_ITERATIONS):
-    return hashlib.pbkdf2_hmac("sha256", pin.encode(), bytes.fromhex(salt_hex), iterations).hex()
-
-
-def verify_pin(pin, salt_hex, stored_hash):
-    if hmac.compare_digest(hash_pin(pin, salt_hex, PIN_ITERATIONS), stored_hash):
-        return True, False
-    if hmac.compare_digest(hash_pin(pin, salt_hex, 100_000), stored_hash):
-        return True, True
-    return False, False
-
-
-def valid_pin(pin):
-    return pin.isdigit() and 4 <= len(pin) <= 6
-
-
-def norm_reg(s):
-    return re.sub(r"\s+", "", s.strip().upper())
-
-
-def mask_reg(reg):
-    parts = reg.split("/")
-    if len(parts) == 4:
-        return f"{parts[0]}/{parts[1]}/•••••/{parts[3]}"
-    return reg
-
-
-def require_student():
-    me = st.session_state.student
-    if not me:
-        st.info("🎓 Sign in from the sidebar with your reg number and PIN.")
-    return me
-
-
-def go(page_name):
-    st.session_state.page = page_name
-
-
-def format_eat_time(dt_val):
-    if dt_val is None:
-        return ""
-    if isinstance(dt_val, str):
-        try:
-            dt_val = datetime.fromisoformat(dt_val)
-        except Exception:
-            return dt_val
-    if dt_val.tzinfo is None:
-        dt_val = dt_val.replace(tzinfo=timezone.utc).astimezone(EAT)
-    else:
-        dt_val = dt_val.astimezone(EAT)
-    return dt_val.strftime("%I:%M %p").lstrip("0")
-
-
-def check_cooldown():
-    last = st.session_state.get("last_post_ts", 0)
-    if time.time() - last < POST_COOLDOWN_SEC:
-        remaining = int(POST_COOLDOWN_SEC - (time.time() - last))
-        st.warning(f"⏳ Slow down! Try again in {remaining}s.")
-        return False
-    st.session_state["last_post_ts"] = time.time()
-    return True
-
-
-def render_pdf_preview(file_bytes, file_name):
-    if file_name.lower().endswith(".pdf"):
-        b64 = base64.b64encode(file_bytes).decode("utf-8")
-        st.markdown(f'<iframe src="data:application/pdf;base64,{b64}" width="100%" height="500" style="border:1px solid #444; border-radius:8px;" type="application/pdf"></iframe>', unsafe_allow_html=True)
-    else:
-        st.caption("Preview available for PDF files only — use Download for DOCX.")
-
-
+# ------------------------------------------------------------- 3. TIMETABLE + ALARM
 TIMETABLE = {
     "Monday": [],
     "Tuesday": [
@@ -388,7 +368,6 @@ TIMETABLE = {
     ],
 }
 
-
 def get_timetable():
     rows = q("SELECT day_name, time_str, unit_code, unit_name, venue, start_h, start_m FROM timetable_lectures")
     if not rows:
@@ -399,7 +378,6 @@ def get_timetable():
             (r["time_str"], r["unit_code"], r["unit_name"], r["venue"], r["start_h"], r["start_m"])
         )
     return tt
-
 
 def check_upcoming_lecture_alarm():
     now = datetime.now(EAT)
@@ -412,7 +390,6 @@ def check_upcoming_lecture_alarm():
             mins, secs = divmod(int(diff.total_seconds()), 60)
             return {"code": code, "name": name, "venue": venue, "time_str": time_str, "mins": mins, "secs": secs}
     return None
-
 
 def auto_alarm_component():
     st.components.v1.html("""
@@ -481,7 +458,6 @@ def auto_alarm_component():
     </script>
     """, height=0)
 
-
 # --------------------------------------------------- 4. SESSION + SIDEBAR
 for key, default in [("is_admin", False), ("student", None), ("page", "🏠 Home"),
                      ("admin_fails", 0), ("admin_locked_until", 0.0), ("pin_fails", 0),
@@ -501,6 +477,7 @@ if me:
 
 notif_label = f"🔔 Notifications ({unread_count})" if unread_count > 0 else "🔔 Notifications"
 
+# EXACT 15 PAGES (matching your 7:48 AM screenshot)
 PAGES = [
     "🏠 Home", "🎓 My Dashboard", "📅 Timetable", "📄 Lectures",
     "👥 Class Register", "📌 Notice Board", "📚 Resource Vault",
@@ -624,21 +601,24 @@ if page == "🏠 Home":
     st.markdown(f"<h1 style='text-align: center;'>{greeting}</h1>", unsafe_allow_html=True)
     st.markdown("<p style='text-align: center; font-size: 18px;'>One place for BSc Statistics students at Kirinyaga University: timetable, notes, notices and class discussion.</p>", unsafe_allow_html=True)
 
-    exam_date = datetime(2026, 12, 18, 8, 0, tzinfo=EAT)
+    # UPGRADE: Multi-Exam Countdown (next 3 upcoming exams)
     now = datetime.now(EAT)
-    if exam_date > now:
-        time_left = exam_date - now
-        days = time_left.days
-        hours, remainder = divmod(time_left.seconds, 3600)
-        minutes, _ = divmod(remainder, 60)
-        st.markdown(f"""
-        <div style='background: linear-gradient(135deg, #dc2626 0%, #991b1b 100%); padding: 15px; border-radius: 12px; color: white; text-align: center; margin-bottom: 20px;'>
-            <h3>⏳ Time left until Probability & Statistics II CAT:</h3>
-            <h2>{days} Days, {hours} Hours, {minutes} Minutes</h2>
-        </div>
-        """, unsafe_allow_html=True)
-    else:
-        st.success("🎉 CAT completed! Keep pushing for the next one! 💪")
+    upcoming = q("SELECT unit_code, title, exam_date, location FROM exams WHERE exam_date > ? ORDER BY exam_date ASC LIMIT 3", (now,))
+    if upcoming:
+        st.subheader("📅 Upcoming Exams & CATs")
+        for e in upcoming:
+            edt = e["exam_date"].astimezone(EAT) if e["exam_date"].tzinfo else e["exam_date"]
+            diff = edt - now
+            d = diff.days
+            h, rem = divmod(diff.seconds, 3600)
+            m, _ = divmod(rem, 60)
+            st.markdown(f"""
+            <div style='background: linear-gradient(135deg, #7c3aed 0%, #4f46e5 100%); padding: 14px; border-radius: 12px; color: white; margin-bottom: 10px;'>
+                <b>{safe(e['unit_code'])} · {safe(e['title'])}</b><br>
+                🕒 {edt.strftime('%d %b %Y, %I:%M %p')} · 📍 {safe(e['location'] or 'TBC')}<br>
+                ⏳ <b>{d} days, {h} hours, {m} mins left</b>
+            </div>
+            """, unsafe_allow_html=True)
 
     st.divider()
     latest = q("SELECT message, posted_at FROM notices ORDER BY id DESC LIMIT 1")
@@ -872,6 +852,9 @@ elif page == "📌 Notice Board":
         with c1:
             st.success(n["message"])
             if n["posted_at"]: st.caption(n["posted_at"])
+            # UPGRADE: WhatsApp Share button
+            share_text = f"📌 Notice from Kirinyaga Stats Hub:\n{n['message']}\n\nhttps://kirinyaga-stats-james.streamlit.app"
+            st.markdown(f"[📱 Share on WhatsApp]({wa_share_link(share_text)})", unsafe_allow_html=True)
         if is_admin and c2.button("🗑️", key=f"del_notice_{n['id']}"):
             ex("DELETE FROM notices WHERE id=?", (n["id"],))
             st.rerun()
@@ -936,6 +919,9 @@ elif page == "📚 Resource Vault":
                             ex("INSERT INTO saved_resources (user_reg, resource_type, resource_id) VALUES (?,?,?)",
                                (me['reg'], 'resource', r['id']))
                             st.rerun()
+            # UPGRADE: WhatsApp Share button
+            share_text = f"📚 Resource on Kirinyaga Stats Hub:\n{r['unit_code']} · {r['title']}\n\nhttps://kirinyaga-stats-james.streamlit.app"
+            st.markdown(f"[📱 Share on WhatsApp]({wa_share_link(share_text)})", unsafe_allow_html=True)
             if st.session_state.get(f"show_res_{r['id']}"):
                 render_pdf_preview(blob, r["file_name"])
             if is_admin and st.button("🗑️ Delete", key=f"del_res_{r['id']}"):
@@ -1227,41 +1213,168 @@ elif page == "📊 Admin Analytics":
         st.error("⛔ Access Denied.")
         st.stop()
     st.title("📊 Admin Analytics Dashboard")
-    col1, col2, col3, col4 = st.columns(4)
-    col1.metric("Students", q("SELECT COUNT(*) as c FROM students")[0]['c'])
-    col2.metric("Questions", q("SELECT COUNT(*) as c FROM questions")[0]['c'])
-    col3.metric("Replies", q("SELECT COUNT(*) as c FROM replies")[0]['c'])
-    col4.metric("Resources", q("SELECT COUNT(*) as c FROM resources")[0]['c'])
+
+    # TOP-LEVEL METRICS
+    total_students = q("SELECT COUNT(*) as c FROM students")[0]['c']
+    total_questions = q("SELECT COUNT(*) as c FROM questions")[0]['c']
+    total_replies = q("SELECT COUNT(*) as c FROM replies")[0]['c']
+    total_resources = q("SELECT COUNT(*) as c FROM resources")[0]['c']
+    total_groups = q("SELECT COUNT(*) as c FROM study_groups")[0]['c']
+    total_messages = q("SELECT COUNT(*) as c FROM chat")[0]['c']
+
+    col1, col2, col3 = st.columns(3)
+    col1.metric("Total Registered Students", total_students)
+    col2.metric("Total Forum Questions", total_questions)
+    col3.metric("Total Forum Replies", total_replies)
+    col4, col5, col6 = st.columns(3)
+    col4.metric("Total Resources Uploaded", total_resources)
+    col5.metric("Active Study Groups", total_groups)
+    col6.metric("Total Chat Messages", total_messages)
+
     st.divider()
-    st.subheader("📣 Broadcast a Notification")
-    with st.form("broadcast_form", clear_on_submit=True):
-        target = st.text_input("Target reg number (blank = ALL)")
-        broadcast_msg = st.text_area("Broadcast message")
-        if st.form_submit_button("Send Broadcast 📢"):
-            if broadcast_msg.strip():
-                if target.strip():
-                    ex("INSERT INTO notifications (user_reg, message, is_broadcast) VALUES (?, ?, TRUE)",
-                       (norm_reg(target), broadcast_msg.strip()[:1000]))
-                else:
-                    for r in q("SELECT reg_number FROM students"):
+
+    # UPGRADE: TABS inside Admin Analytics (Charts, Broadcast, Attendance, Exams)
+    tab_charts, tab_broadcast, tab_attendance, tab_exams = st.tabs(
+        ["📈 Analytics Charts", "📣 Broadcast", "📋 Attendance Report", "📅 Exams Manager"]
+    )
+
+    # ---- TAB 1: ANALYTICS CHARTS ----
+    with tab_charts:
+        st.subheader("📈 Analytics Charts")
+        st.markdown("#### Platform Overview")
+        chart_data = {
+            "Students": total_students,
+            "Questions": total_questions,
+            "Replies": total_replies,
+            "Resources": total_resources,
+            "Study Groups": total_groups,
+            "Chat Messages": total_messages,
+        }
+        st.bar_chart(chart_data)
+
+        st.markdown("#### Resource Vault by Unit")
+        unit_rows = q("SELECT unit_code, COUNT(*) as c FROM resources GROUP BY unit_code ORDER BY c DESC")
+        if unit_rows:
+            unit_chart = {r['unit_code']: r['c'] for r in unit_rows}
+            st.bar_chart(unit_chart)
+        else:
+            st.caption("No resources uploaded yet.")
+
+        st.markdown("#### Attendance per Lecture Code")
+        att_rows = q("SELECT lecture_code, COUNT(*) as c FROM attendance GROUP BY lecture_code ORDER BY c DESC")
+        if att_rows:
+            att_chart = {r['lecture_code']: r['c'] for r in att_rows}
+            st.bar_chart(att_chart)
+        else:
+            st.caption("No attendance recorded yet.")
+
+    # ---- TAB 2: BROADCAST ----
+    with tab_broadcast:
+        st.subheader("📣 Broadcast a Notification")
+        with st.form("broadcast_form", clear_on_submit=True):
+            target = st.text_input("Target reg number (blank = ALL students)")
+            broadcast_msg = st.text_area("Broadcast message")
+            if st.form_submit_button("Send Broadcast 📢"):
+                if broadcast_msg.strip():
+                    if target.strip():
                         ex("INSERT INTO notifications (user_reg, message, is_broadcast) VALUES (?, ?, TRUE)",
-                           (r['reg_number'], broadcast_msg.strip()[:1000]))
-                st.success("Broadcast sent.")
-                st.rerun()
-    st.divider()
-    st.subheader("🗂️ Broadcast History & Management")
-    broadcasts = q("SELECT id, user_reg, message, date, is_read FROM notifications WHERE is_broadcast = TRUE ORDER BY id DESC LIMIT 50")
-    if not broadcasts:
-        st.info("No broadcasts sent yet.")
-    for b in broadcasts:
-        c1, c2 = st.columns([6, 1])
-        with c1:
-            status = "🟢 Read" if b['is_read'] else "🔵 Unread"
-            st.markdown(f"<div class='broadcast-card'><div>{render_markdown_clean(b['message'])}</div><div class='meta'>📤 To: <b>{safe(b['user_reg'])}</b> · {status} · 🕒 {b['date'].strftime('%Y-%m-%d %I:%M %p')}</div></div>", unsafe_allow_html=True)
-        with c2:
-            if st.button("🗑️ Delete", key=f"del_broadcast_{b['id']}"):
-                ex("DELETE FROM notifications WHERE id=?", (b['id'],))
-                st.rerun()
+                           (norm_reg(target), broadcast_msg.strip()[:1000]))
+                        st.success(f"Broadcast sent to {norm_reg(target)}.")
+                    else:
+                        regs = q("SELECT reg_number FROM students")
+                        for r in regs:
+                            ex("INSERT INTO notifications (user_reg, message, is_broadcast) VALUES (?, ?, TRUE)",
+                               (r['reg_number'], broadcast_msg.strip()[:1000]))
+                        st.success(f"Broadcast sent to {len(regs)} students.")
+                    st.rerun()
+
+        st.divider()
+        st.subheader("🗂️ Broadcast History & Management")
+        broadcasts = q("SELECT id, user_reg, message, date, is_read FROM notifications WHERE is_broadcast = TRUE ORDER BY id DESC LIMIT 50")
+        if not broadcasts:
+            st.info("No broadcasts sent yet.")
+        for b in broadcasts:
+            c1, c2 = st.columns([6, 1])
+            with c1:
+                status = "🟢 Read" if b['is_read'] else "🔵 Unread"
+                st.markdown(f"<div class='broadcast-card'><div>{render_markdown_clean(b['message'])}</div><div class='meta'>📤 To: <b>{safe(b['user_reg'])}</b> · {status} · 🕒 {b['date'].strftime('%Y-%m-%d %I:%M %p')}</div></div>", unsafe_allow_html=True)
+            with c2:
+                if st.button("🗑️ Delete", key=f"del_broadcast_{b['id']}"):
+                    ex("DELETE FROM notifications WHERE id=?", (b['id'],))
+                    st.rerun()
+
+    # ---- TAB 3: ATTENDANCE REPORT ----
+    with tab_attendance:
+        st.subheader("📋 Attendance Report")
+        all_dates = [r['date'] for r in q("SELECT DISTINCT date FROM attendance ORDER BY date DESC")]
+        if not all_dates:
+            st.info("No attendance data recorded yet.")
+        else:
+            sel_date = st.selectbox("Filter by date", ["All dates"] + all_dates, key="att_date_filter")
+            if sel_date == "All dates":
+                rows = q("""
+                    SELECT a.reg_number, s.name, a.lecture_code, a.date
+                    FROM attendance a LEFT JOIN students s ON a.reg_number = s.reg_number
+                    ORDER BY a.date DESC, a.lecture_code
+                """)
+            else:
+                rows = q("""
+                    SELECT a.reg_number, s.name, a.lecture_code, a.date
+                    FROM attendance a LEFT JOIN students s ON a.reg_number = s.reg_number
+                    WHERE a.date = ? ORDER BY a.lecture_code
+                """, (sel_date,))
+            if not rows:
+                st.warning("No attendance records for this filter.")
+            else:
+                st.success(f"Total attendance records: {len(rows)}")
+                summary = {}
+                for r in rows:
+                    summary.setdefault(r['lecture_code'], []).append(f"{r['name'] or r['reg_number']} ({r['reg_number']})")
+                for code, names in summary.items():
+                    with st.container(border=True):
+                        st.markdown(f"### {code} — {len(names)} student(s)")
+                        for n in names:
+                            st.markdown(f"- {n}")
+                buf = io.StringIO()
+                writer = csv.writer(buf)
+                writer.writerow(["reg_number", "name", "lecture_code", "date"])
+                for r in rows:
+                    writer.writerow([r['reg_number'], r['name'] or "", r['lecture_code'], r['date']])
+                st.download_button("⬇️ Download Attendance CSV",
+                                   data=buf.getvalue().encode("utf-8"),
+                                   file_name="attendance_report.csv",
+                                   mime="text/csv",
+                                   key="dl_att_csv")
+
+    # ---- TAB 4: EXAMS MANAGER ----
+    with tab_exams:
+        st.subheader("📅 Multi-Exam Countdown Manager")
+        with st.form("add_exam", clear_on_submit=True):
+            e_unit = st.text_input("Unit code", placeholder="STA 2240")
+            e_title = st.text_input("Title", placeholder="CAT 2")
+            e_date = st.date_input("Exam date")
+            e_time = st.time_input("Exam time")
+            e_loc = st.text_input("Location", placeholder="JSM 101")
+            if st.form_submit_button("Add Exam 📅"):
+                if e_unit.strip() and e_title.strip():
+                    dt = datetime.combine(e_date, e_time).replace(tzinfo=EAT)
+                    ex("INSERT INTO exams (unit_code, title, exam_date, location, created_by) VALUES (?,?,?,?,?)",
+                       (norm_unit(e_unit), e_title.strip(), dt, e_loc.strip(), "Admin"))
+                    st.success("Exam added!")
+                    st.rerun()
+        st.divider()
+        exams = q("SELECT id, unit_code, title, exam_date, location FROM exams ORDER BY exam_date ASC")
+        if not exams:
+            st.info("No exams added yet.")
+        for e in exams:
+            edt = e['exam_date'].astimezone(EAT) if e['exam_date'].tzinfo else e['exam_date']
+            c1, c2 = st.columns([6, 1])
+            with c1:
+                st.markdown(f"**{e['unit_code']}** · {e['title']} — 📅 {edt.strftime('%d %b %Y, %I:%M %p')} 📍 {e['location'] or 'TBC'}")
+            with c2:
+                if st.button("🗑️", key=f"del_exam_{e['id']}"):
+                    ex("DELETE FROM exams WHERE id=?", (e['id'],))
+                    st.rerun()
 
 # ------------------------------------------------------- TIMETABLE EDITOR
 elif page == "🧮 Timetable Editor":
