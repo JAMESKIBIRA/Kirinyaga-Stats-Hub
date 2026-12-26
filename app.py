@@ -63,19 +63,26 @@ def require_student():
 def go(page_name):
     st.session_state.page = page_name
 
-def format_eat_time(dt_val):
+def to_eat(dt_val):
+    """Safely convert any datetime/date/string to timezone-aware EAT datetime."""
     if dt_val is None:
-        return ""
+        return None
     if isinstance(dt_val, str):
         try:
             dt_val = datetime.fromisoformat(dt_val)
         except Exception:
-            return dt_val
-    if dt_val.tzinfo is None:
-        dt_val = dt_val.replace(tzinfo=timezone.utc).astimezone(EAT)
-    else:
-        dt_val = dt_val.astimezone(EAT)
-    return dt_val.strftime("%I:%M %p").lstrip("0")
+            return None
+    if isinstance(dt_val, datetime):
+        if dt_val.tzinfo is None:
+            return dt_val.replace(tzinfo=timezone.utc).astimezone(EAT)
+        return dt_val.astimezone(EAT)
+    return None
+
+def format_eat_time(dt_val):
+    edt = to_eat(dt_val)
+    if not edt:
+        return ""
+    return edt.strftime("%I:%M %p").lstrip("0")
 
 def check_cooldown():
     last = st.session_state.get("last_post_ts", 0)
@@ -105,7 +112,7 @@ def norm_unit(s):
     m = re.match(r"^([A-Z]{2,4})(\d{3,4})$", s)
     return f"{m.group(1)} {m.group(2)}" if m else s
 
-# ---------------------------------------------------------------- THEME + CHRISTMAS + VERSE STATE
+# ---------------------------------------------------------------- THEME + CHRISTMAS + VERSE
 if "dark_mode" not in st.session_state:
     st.session_state.dark_mode = False
 if "christmas_mode" not in st.session_state:
@@ -333,8 +340,7 @@ def init_db():
             cur.execute("CREATE TABLE IF NOT EXISTS saved_resources (id SERIAL PRIMARY KEY, user_reg TEXT, resource_type TEXT, resource_id INTEGER, saved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE(user_reg, resource_type, resource_id))")
             cur.execute("CREATE TABLE IF NOT EXISTS group_chat (id SERIAL PRIMARY KEY, group_id INTEGER, name TEXT, reg_number TEXT, message TEXT, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
             cur.execute("CREATE TABLE IF NOT EXISTS timetable_lectures (id SERIAL PRIMARY KEY, day_name TEXT, time_str TEXT, unit_code TEXT, unit_name TEXT, venue TEXT, start_h INTEGER, start_m INTEGER)")
-            # NEW: Multi-Exam table
-            cur.execute("CREATE TABLE IF NOT EXISTS exams (id SERIAL PRIMARY KEY, unit_code TEXT, title TEXT, exam_date TIMESTAMP, location TEXT, created_by TEXT)")
+            cur.execute("CREATE TABLE IF NOT EXISTS exams (id SERIAL PRIMARY KEY, unit_code TEXT, title TEXT, exam_date TIMESTAMPTZ, location TEXT, created_by TEXT)")
             for alter in [
                 "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS pm_id INTEGER",
                 "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS reply_to_text TEXT",
@@ -477,7 +483,6 @@ if me:
 
 notif_label = f"🔔 Notifications ({unread_count})" if unread_count > 0 else "🔔 Notifications"
 
-# EXACT 15 PAGES (matching your 7:48 AM screenshot)
 PAGES = [
     "🏠 Home", "🎓 My Dashboard", "📅 Timetable", "📄 Lectures",
     "👥 Class Register", "📌 Notice Board", "📚 Resource Vault",
@@ -601,13 +606,20 @@ if page == "🏠 Home":
     st.markdown(f"<h1 style='text-align: center;'>{greeting}</h1>", unsafe_allow_html=True)
     st.markdown("<p style='text-align: center; font-size: 18px;'>One place for BSc Statistics students at Kirinyaga University: timetable, notes, notices and class discussion.</p>", unsafe_allow_html=True)
 
-    # UPGRADE: Multi-Exam Countdown (next 3 upcoming exams)
+    # FIXED: Multi-Exam Countdown (safe EAT timezone handling)
     now = datetime.now(EAT)
-    upcoming = q("SELECT unit_code, title, exam_date, location FROM exams WHERE exam_date > ? ORDER BY exam_date ASC LIMIT 3", (now,))
-    if upcoming:
+    upcoming = q("SELECT unit_code, title, exam_date, location FROM exams ORDER BY exam_date ASC")
+    upcoming_clean = []
+    for e in upcoming:
+        edt = to_eat(e["exam_date"])
+        if edt and edt > now:
+            upcoming_clean.append((e, edt))
+        if len(upcoming_clean) == 3:
+            break
+
+    if upcoming_clean:
         st.subheader("📅 Upcoming Exams & CATs")
-        for e in upcoming:
-            edt = e["exam_date"].astimezone(EAT) if e["exam_date"].tzinfo else e["exam_date"]
+        for e, edt in upcoming_clean:
             diff = edt - now
             d = diff.days
             h, rem = divmod(diff.seconds, 3600)
@@ -852,7 +864,6 @@ elif page == "📌 Notice Board":
         with c1:
             st.success(n["message"])
             if n["posted_at"]: st.caption(n["posted_at"])
-            # UPGRADE: WhatsApp Share button
             share_text = f"📌 Notice from Kirinyaga Stats Hub:\n{n['message']}\n\nhttps://kirinyaga-stats-james.streamlit.app"
             st.markdown(f"[📱 Share on WhatsApp]({wa_share_link(share_text)})", unsafe_allow_html=True)
         if is_admin and c2.button("🗑️", key=f"del_notice_{n['id']}"):
@@ -919,7 +930,6 @@ elif page == "📚 Resource Vault":
                             ex("INSERT INTO saved_resources (user_reg, resource_type, resource_id) VALUES (?,?,?)",
                                (me['reg'], 'resource', r['id']))
                             st.rerun()
-            # UPGRADE: WhatsApp Share button
             share_text = f"📚 Resource on Kirinyaga Stats Hub:\n{r['unit_code']} · {r['title']}\n\nhttps://kirinyaga-stats-james.streamlit.app"
             st.markdown(f"[📱 Share on WhatsApp]({wa_share_link(share_text)})", unsafe_allow_html=True)
             if st.session_state.get(f"show_res_{r['id']}"):
@@ -1214,7 +1224,6 @@ elif page == "📊 Admin Analytics":
         st.stop()
     st.title("📊 Admin Analytics Dashboard")
 
-    # TOP-LEVEL METRICS
     total_students = q("SELECT COUNT(*) as c FROM students")[0]['c']
     total_questions = q("SELECT COUNT(*) as c FROM questions")[0]['c']
     total_replies = q("SELECT COUNT(*) as c FROM replies")[0]['c']
@@ -1233,12 +1242,10 @@ elif page == "📊 Admin Analytics":
 
     st.divider()
 
-    # UPGRADE: TABS inside Admin Analytics (Charts, Broadcast, Attendance, Exams)
     tab_charts, tab_broadcast, tab_attendance, tab_exams = st.tabs(
         ["📈 Analytics Charts", "📣 Broadcast", "📋 Attendance Report", "📅 Exams Manager"]
     )
 
-    # ---- TAB 1: ANALYTICS CHARTS ----
     with tab_charts:
         st.subheader("📈 Analytics Charts")
         st.markdown("#### Platform Overview")
@@ -1268,7 +1275,6 @@ elif page == "📊 Admin Analytics":
         else:
             st.caption("No attendance recorded yet.")
 
-    # ---- TAB 2: BROADCAST ----
     with tab_broadcast:
         st.subheader("📣 Broadcast a Notification")
         with st.form("broadcast_form", clear_on_submit=True):
@@ -1303,7 +1309,6 @@ elif page == "📊 Admin Analytics":
                     ex("DELETE FROM notifications WHERE id=?", (b['id'],))
                     st.rerun()
 
-    # ---- TAB 3: ATTENDANCE REPORT ----
     with tab_attendance:
         st.subheader("📋 Attendance Report")
         all_dates = [r['date'] for r in q("SELECT DISTINCT date FROM attendance ORDER BY date DESC")]
@@ -1346,7 +1351,6 @@ elif page == "📊 Admin Analytics":
                                    mime="text/csv",
                                    key="dl_att_csv")
 
-    # ---- TAB 4: EXAMS MANAGER ----
     with tab_exams:
         st.subheader("📅 Multi-Exam Countdown Manager")
         with st.form("add_exam", clear_on_submit=True):
@@ -1367,10 +1371,13 @@ elif page == "📊 Admin Analytics":
         if not exams:
             st.info("No exams added yet.")
         for e in exams:
-            edt = e['exam_date'].astimezone(EAT) if e['exam_date'].tzinfo else e['exam_date']
+            edt = to_eat(e['exam_date'])
             c1, c2 = st.columns([6, 1])
             with c1:
-                st.markdown(f"**{e['unit_code']}** · {e['title']} — 📅 {edt.strftime('%d %b %Y, %I:%M %p')} 📍 {e['location'] or 'TBC'}")
+                if edt:
+                    st.markdown(f"**{e['unit_code']}** · {e['title']} — 📅 {edt.strftime('%d %b %Y, %I:%M %p')} 📍 {e['location'] or 'TBC'}")
+                else:
+                    st.markdown(f"**{e['unit_code']}** · {e['title']} — 📅 (invalid date)")
             with c2:
                 if st.button("🗑️", key=f"del_exam_{e['id']}"):
                     ex("DELETE FROM exams WHERE id=?", (e['id'],))
